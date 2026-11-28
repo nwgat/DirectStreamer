@@ -8,6 +8,7 @@
   "show_toasts": "yes",
   "fallback": "yes",
   "dvforce": "yes",
+  "tunneling": "no",
   "subtitles": "off",
   "hdmi_check": "yes",
   "hdmi_check_ip": "192.168.1.10",

@@ -19,6 +19,7 @@ type AppConfig struct {
 	ShowToasts  string `json:"show_toasts"`
 	Fallback    string `json:"fallback"`
 	Dvforce     string `json:"dvforce"`
+	Tunneling   string `json:"tunneling"`
 	Subtitles   string `json:"subtitles"`
 	HdmiCheck   string `json:"hdmi_check"`
 	HdmiCheckIp string `json:"hdmi_check_ip"`
@@ -36,6 +37,7 @@ func Default() AppConfig {
 		ShowToasts:  "yes",
 		Fallback:    "yes",
 		Dvforce:     "yes",
+		Tunneling:   "no",
 		Subtitles:   "always",
 		HdmiCheck:   "no",
 	}

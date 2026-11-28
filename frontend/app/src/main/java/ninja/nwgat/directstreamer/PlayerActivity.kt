@@ -16,6 +16,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
@@ -27,6 +28,8 @@ import androidx.media3.ui.PlayerView
 import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.player.DirectStreamerRenderersFactory
 import ninja.nwgat.directstreamer.player.TrackManager
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class PlayerActivity : AppCompatActivity() {
 
@@ -54,7 +57,14 @@ class PlayerActivity : AppCompatActivity() {
     private var audioUrl: String? = null
     private var hdrType: String = ""
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val streamHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private val playbackHandler = Handler(Looper.getMainLooper())
+    private val osdHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable { osdToast.visibility = View.GONE }
 
     private var isFirstFrameRendered = false
@@ -66,7 +76,7 @@ class PlayerActivity : AppCompatActivity() {
             val targetPos = pendingSeekPositionMs
             pendingSeekPositionMs = C.TIME_UNSET
             releasePlayer()
-            mainHandler.postDelayed(
+            playbackHandler.postDelayed(
                 { videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) } },
                 SEEK_REINIT_DELAY_MS
             )
@@ -102,7 +112,7 @@ class PlayerActivity : AppCompatActivity() {
             audioUrl = newAudio
             hdrType = newHdr
             releasePlayer()
-            mainHandler.postDelayed(
+            playbackHandler.postDelayed(
                 { initializePlayer(newUrl, newSub, newAudio, 0L) },
                 DECODER_FLUSH_STARTUP_DELAY_MS
             )
@@ -111,7 +121,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        mainHandler.postDelayed({
+        playbackHandler.postDelayed({
             if (player == null && videoUrl != null) {
                 initializePlayer(videoUrl!!, subtitleUrl, audioUrl, 0L)
             }
@@ -120,27 +130,30 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun initializePlayer(url: String, subUrl: String?, extAudioUrl: String?, startPositionMs: Long) {
         isFirstFrameRendered = false
-        mainHandler.removeCallbacksAndMessages(null)
+        playbackHandler.removeCallbacksAndMessages(null)
         playerView.visibility = View.VISIBLE
 
         var hasForcedExternalSub = false
         var hasForcedExternalAudio = false
         var hasSeekedForExternalAudio = false
 
+        // Respect the 128 MB target buffer cap so 4K remuxes don't exhaust TV RAM and stall AudioTrack.
         val loadControl = DefaultLoadControl.Builder()
             .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-            .setBufferDurationsMs(32000, 64000, 2500, 5000)
+            .setBufferDurationsMs(15000, 30000, 2500, 5000)
             .setTargetBufferBytes(128 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(0, false)
             .build()
 
         val renderersFactory = DirectStreamerRenderersFactory(this, hdrType)
+        val mediaSourceFactory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
 
         val trackSelector = DefaultTrackSelector(this)
         val trackParams = trackSelector.buildUponParameters()
             .setPreferredTextLanguage("en")
             .setSelectUndeterminedTextLanguage(true)
+            .setTunnelingEnabled(AppConfig.tunneling)
             .apply {
                 if (AppConfig.subtitles == "off") {
                     setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -153,6 +166,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val exoPlayer = ExoPlayer.Builder(this)
             .setRenderersFactory(renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .build()
@@ -202,7 +216,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onRenderedFirstFrame() {
                 isFirstFrameRendered = true
                 retryCount = 0
-                mainHandler.removeCallbacksAndMessages(null)
+                playbackHandler.removeCallbacksAndMessages(null)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -218,7 +232,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
 
-        configureMediaSource(exoPlayer, url, subUrl, extAudioUrl)
+        configureMediaSource(exoPlayer, mediaSourceFactory, url, subUrl, extAudioUrl)
 
         if (startPositionMs > 0 && extAudioUrl == null) {
             exoPlayer.seekTo(startPositionMs)
@@ -230,7 +244,13 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun configureMediaSource(exoPlayer: ExoPlayer, url: String, subUrl: String?, extAudioUrl: String?) {
+    private fun configureMediaSource(
+        exoPlayer: ExoPlayer,
+        mediaSourceFactory: DefaultMediaSourceFactory,
+        url: String,
+        subUrl: String?,
+        extAudioUrl: String?
+    ) {
         val mediaItemBuilder = MediaItem.Builder().setUri(url)
 
         if (!subUrl.isNullOrEmpty()) {
@@ -247,7 +267,6 @@ class PlayerActivity : AppCompatActivity() {
         val videoMediaItem = mediaItemBuilder.build()
 
         if (!extAudioUrl.isNullOrEmpty()) {
-            val mediaSourceFactory = DefaultMediaSourceFactory(this)
             val videoSource = mediaSourceFactory.createMediaSource(videoMediaItem)
 
             val audioItemBuilder = MediaItem.Builder().setUri(Uri.parse(extAudioUrl))
@@ -265,11 +284,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun scheduleFirstFrameWatchdog(startPositionMs: Long) {
-        mainHandler.postDelayed({
+        playbackHandler.postDelayed({
             if (!isFirstFrameRendered && player != null) {
                 player?.pause()
                 player?.play()
-                mainHandler.postDelayed({
+                playbackHandler.postDelayed({
                     if (!isFirstFrameRendered) {
                         showToast("Codec stalled in reclaim loop. Forcing surface reset...")
                         retryPlayback(player?.currentPosition ?: startPositionMs)
@@ -281,18 +300,18 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun retryPlayback(fallbackPos: Long) {
         val resumePos = player?.currentPosition?.takeIf { it > 0 } ?: fallbackPos
-        mainHandler.removeCallbacksAndMessages(null)
+        playbackHandler.removeCallbacksAndMessages(null)
         retryCount++
         releasePlayer()
-        mainHandler.postDelayed(
+        playbackHandler.postDelayed(
             { videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, resumePos) } },
             DECODER_FLUSH_RETRY_DELAY_MS
         )
     }
 
     private fun releasePlayer() {
-        mainHandler.removeCallbacks(executeSeekRunnable)
-        mainHandler.removeCallbacksAndMessages(null)
+        playbackHandler.removeCallbacks(executeSeekRunnable)
+        playbackHandler.removeCallbacksAndMessages(null)
         val playerToRelease = player ?: return
         playerToRelease.playWhenReady = false
         playerToRelease.clearVideoSurface()
@@ -319,16 +338,16 @@ class PlayerActivity : AppCompatActivity() {
         pendingSeekPositionMs = (pendingSeekPositionMs + deltaMs).coerceIn(0L, duration)
         showToast("${formatTime(pendingSeekPositionMs)} / ${formatTime(duration)}")
 
-        mainHandler.removeCallbacks(executeSeekRunnable)
-        mainHandler.postDelayed(executeSeekRunnable, SEEK_DEBOUNCE_MS)
+        playbackHandler.removeCallbacks(executeSeekRunnable)
+        playbackHandler.postDelayed(executeSeekRunnable, SEEK_DEBOUNCE_MS)
     }
 
     private fun showToast(message: String) {
         if (!AppConfig.showToasts) return
         osdToast.text = message
         osdToast.visibility = View.VISIBLE
-        mainHandler.removeCallbacks(hideOsdRunnable)
-        mainHandler.postDelayed(hideOsdRunnable, OSD_HIDE_DELAY_MS)
+        osdHandler.removeCallbacks(hideOsdRunnable)
+        osdHandler.postDelayed(hideOsdRunnable, OSD_HIDE_DELAY_MS)
     }
 
     private fun formatTime(timeMs: Long): String {
@@ -345,7 +364,7 @@ class PlayerActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_BACK -> {
                 if (event.repeatCount == 0) {
                     releasePlayer()
-                    mainHandler.postDelayed({ finish() }, 150)
+                    playbackHandler.postDelayed({ finish() }, 150)
                 }
                 return true
             }
@@ -395,15 +414,18 @@ class PlayerActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         releasePlayer()
+        osdHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onStop() {
         super.onStop()
         releasePlayer()
+        osdHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         releasePlayer()
+        osdHandler.removeCallbacksAndMessages(null)
     }
 }

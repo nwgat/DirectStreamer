@@ -10,19 +10,20 @@ func TestStoreLoadDefaultsAndPersist(t *testing.T) {
 	store := NewStore(cfgPath)
 
 	got := store.Get()
-	if got.ShowToasts != "yes" || got.Fallback != "yes" || got.Subtitles != "always" {
+	if got.ShowToasts != "yes" || got.Fallback != "yes" || got.Tunneling != "no" || got.Subtitles != "always" {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
 
 	updated := got
 	updated.TvIP = "192.168.1.50"
 	updated.HideFolders = "Extras, Sample"
+	updated.Tunneling = "yes"
 	if err := store.Update(updated); err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
 
 	reloaded := NewStore(cfgPath).Get()
-	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" {
+	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" || reloaded.Tunneling != "yes" {
 		t.Fatalf("reloaded config mismatch: %+v", reloaded)
 	}
 }

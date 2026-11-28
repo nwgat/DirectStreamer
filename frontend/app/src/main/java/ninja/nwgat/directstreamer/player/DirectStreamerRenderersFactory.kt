@@ -7,6 +7,9 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -27,6 +30,25 @@ class DirectStreamerRenderersFactory(
     init {
         setMediaCodecSelector(AmlogicDolbyVisionCodecSelector())
         setEnableDecoderFallback(AppConfig.fallback)
+    }
+
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean
+    ): AudioSink {
+        val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+            .setMinPcmBufferDurationUs(500_000)
+            .setMaxPcmBufferDurationUs(1_500_000)
+            .setPcmBufferMultiplicationFactor(4)
+            .setPassthroughBufferDurationUs(1_000_000)
+            .build()
+
+        return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+            .build()
     }
 
     override fun buildVideoRenderers(

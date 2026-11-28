@@ -169,6 +169,7 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	q.Set("show_toasts", cfg.ShowToasts)
 	q.Set("fallback", cfg.Fallback)
 	q.Set("dvforce", cfg.Dvforce)
+	q.Set("tunneling", cfg.Tunneling)
 	q.Set("subtitles", cfg.Subtitles)
 
 	endpoint := fmt.Sprintf("http://%s:8080/config?%s", cfg.TvIP, q.Encode())

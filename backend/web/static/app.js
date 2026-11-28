@@ -140,6 +140,7 @@
             document.getElementById('cfg-show-toasts').value = data.show_toasts || 'yes';
             document.getElementById('cfg-fallback').value = data.fallback || 'yes';
             document.getElementById('cfg-dvforce').value = data.dvforce || 'yes';
+            document.getElementById('cfg-tunneling').value = data.tunneling || 'no';
             document.getElementById('cfg-subtitles').value = data.subtitles || 'always';
             document.getElementById('cfg-hdmi-check').value = data.hdmi_check || 'no';
             document.getElementById('cfg-hdmi-check-ip').value = data.hdmi_check_ip || '';
@@ -160,6 +161,7 @@
             show_toasts: document.getElementById('cfg-show-toasts').value,
             fallback: document.getElementById('cfg-fallback').value,
             dvforce: document.getElementById('cfg-dvforce').value,
+            tunneling: document.getElementById('cfg-tunneling').value,
             subtitles: document.getElementById('cfg-subtitles').value,
             hdmi_check: document.getElementById('cfg-hdmi-check').value,
             hdmi_check_ip: document.getElementById('cfg-hdmi-check-ip').value.trim()
