@@ -47,11 +47,11 @@ RUN --mount=type=cache,target=/root/.ccache \
 # Stage 2: Build Go Backend
 FROM golang:1.23-alpine AS go-builder
 WORKDIR /build
-COPY backend/main.go .
-RUN go mod init directstreamer && \
-    go get github.com/gorilla/websocket && \
-    go get github.com/fsnotify/fsnotify && \
-    go build -ldflags="-s -w" -o server main.go
+COPY backend/go.mod ./
+RUN go mod download || true
+COPY backend/ .
+RUN go mod tidy && \
+    CGO_ENABLED=0 go build -ldflags="-s -w" -o server .
 
 # Stage 3: Build Android TV APK
 FROM ghcr.io/cirruslabs/android-sdk:36 AS android-builder

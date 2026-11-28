@@ -1,0 +1,79 @@
+package ninja.nwgat.directstreamer.network
+
+import android.net.Uri
+import android.util.Log
+import ninja.nwgat.directstreamer.config.AppConfig
+import ninja.nwgat.directstreamer.model.FileItem
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+class BackendClient(
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+) {
+    companion object {
+        private const val TAG = "BackendClient"
+    }
+
+    fun fetchConfig(baseUrl: String) {
+        val req = Request.Builder().url("$baseUrl/api/config").build()
+        try {
+            httpClient.newCall(req).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string() ?: "{}"
+                    AppConfig.updateFromJson(JSONObject(body))
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch config from $baseUrl", e)
+        }
+    }
+
+    fun fetchFiles(baseUrl: String): List<FileItem>? {
+        val req = Request.Builder().url("$baseUrl/api/files").build()
+        return try {
+            httpClient.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body?.string() ?: return null
+                parseFileItems(baseUrl, JSONArray(body))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch files from $baseUrl", e)
+            null
+        }
+    }
+
+    private fun parseFileItems(baseUrl: String, jsonArray: JSONArray): List<FileItem> {
+        val files = ArrayList<FileItem>(jsonArray.length())
+        for (i in 0 until jsonArray.length()) {
+            val obj = jsonArray.getJSONObject(i)
+            val resolvedUrl = rewriteHost(baseUrl, obj.getString("url"))
+            val subUrl = obj.optString("subtitle_url", "").takeIf { it.isNotEmpty() }
+                ?.let { rewriteHost(baseUrl, it) }
+            val audioUrl = obj.optString("audio_url", "").takeIf { it.isNotEmpty() }
+                ?.let { rewriteHost(baseUrl, it) }
+
+            files.add(
+                FileItem(
+                    name = obj.getString("name"),
+                    url = resolvedUrl,
+                    type = obj.getString("type"),
+                    hdrType = obj.optString("hdr_type", ""),
+                    subtitleUrl = subUrl,
+                    audioUrl = audioUrl
+                )
+            )
+        }
+        return files
+    }
+
+    private fun rewriteHost(baseUrl: String, rawUrl: String): String {
+        val encodedPath = Uri.parse(rawUrl).encodedPath ?: return rawUrl
+        return baseUrl.trimEnd('/') + encodedPath
+    }
+}
