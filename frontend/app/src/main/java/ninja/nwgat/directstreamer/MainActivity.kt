@@ -16,9 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ninja.nwgat.directstreamer.model.FileItem
+import ninja.nwgat.directstreamer.network.ApkUpdater
 import ninja.nwgat.directstreamer.network.BackendClient
 import ninja.nwgat.directstreamer.network.TvWebServer
 import ninja.nwgat.directstreamer.ui.FileAdapter
+import android.widget.Toast
 
 class MainActivity : AppCompatActivity() {
 
@@ -30,8 +32,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var headerLayout: LinearLayout
     private lateinit var urlInput: EditText
+    private lateinit var updateButton: Button
+    private var isUpdating = false
 
     private val backendClient = BackendClient()
+    private val apkUpdater by lazy { ApkUpdater(applicationContext) }
     private val adapter = FileAdapter(::launchPlayer)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +64,50 @@ class MainActivity : AppCompatActivity() {
             recyclerView.requestFocus()
         }
 
+        updateButton = findViewById(R.id.btn_update_apk)
+        updateButton.setOnClickListener {
+            startApkUpdate(urlInput.text.toString().trim().trimEnd('/'))
+        }
+
         fetchConfigAndFiles(currentUrl)
+    }
+
+    private fun startApkUpdate(baseUrl: String) {
+        if (isUpdating) return
+        if (baseUrl.isEmpty()) {
+            Toast.makeText(this, "Set a backend URL first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!apkUpdater.canInstall()) {
+            Toast.makeText(
+                this,
+                "Allow DirectStreamer to install apps, then press Update APK again",
+                Toast.LENGTH_LONG
+            ).show()
+            apkUpdater.requestInstallPermission()
+            return
+        }
+
+        isUpdating = true
+        updateButton.isEnabled = false
+        updateButton.text = "Downloading..."
+
+        lifecycleScope.launch {
+            try {
+                val apk = withContext(Dispatchers.IO) {
+                    apkUpdater.download(baseUrl) { percent ->
+                        runOnUiThread { updateButton.text = "Downloading $percent%" }
+                    }
+                }
+                apkUpdater.install(apk)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                isUpdating = false
+                updateButton.isEnabled = true
+                updateButton.text = "Update APK"
+            }
+        }
     }
 
     private fun launchPlayer(fileItem: FileItem) {
