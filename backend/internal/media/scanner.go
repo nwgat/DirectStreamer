@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"directstreamer/internal/audio"
 	"directstreamer/internal/config"
 	"github.com/fsnotify/fsnotify"
 )
@@ -74,6 +75,7 @@ type Scanner struct {
 	hostIP      string
 	hostPort    string
 	cfgStore    *config.Store
+	transcoder  *audio.Transcoder
 	probeFunc   func(string) string
 	debounceDur time.Duration
 
@@ -95,6 +97,11 @@ func NewScanner(mediaDir, hostIP, hostPort string, cfgStore *config.Store) *Scan
 		debounceDur: 2 * time.Second,
 		hdrCache:    make(map[string]string),
 	}
+}
+
+// SetTranscoder attaches an audio.Transcoder used when enc_audio is enabled.
+func (s *Scanner) SetTranscoder(t *audio.Transcoder) {
+	s.transcoder = t
 }
 
 // SetProbeFunc overrides the HDR probing function (useful for tests).
@@ -138,7 +145,8 @@ func (s *Scanner) TriggerRebuild() {
 func (s *Scanner) BuildFileList() {
 	var files []FileItem
 	localHDR := make(map[string]string)
-	hideFolders := s.cfgStore.Get().HideFolders
+	cfg := s.cfgStore.Get()
+	hideFolders := cfg.HideFolders
 
 	err := filepath.Walk(s.mediaDir, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
@@ -171,6 +179,14 @@ func (s *Scanner) BuildFileList() {
 		basePathNoExt := strings.TrimSuffix(path, filepath.Ext(path))
 		subURL := s.findSidecarURL(relPath, basePathNoExt, []string{".srt"})
 		audioURL := s.findSidecarURL(relPath, basePathNoExt, ExternalAudioExtensions)
+
+		if audioURL == "" && cfg.EncAudio == "yes" && s.transcoder != nil {
+			if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
+				audioURL = s.buildAudioCacheURL(cacheName)
+			} else {
+				s.transcoder.Enqueue(path, cleanPath, info, cfg)
+			}
+		}
 
 		hdr := s.resolveHDR(cleanPath, path)
 		localHDR[cleanPath] = hdr
@@ -215,6 +231,15 @@ func (s *Scanner) buildStreamURL(cleanPath string) string {
 		Scheme: "http",
 		Host:   s.hostIP + ":" + s.hostPort,
 		Path:   "/stream/" + cleanPath,
+	}
+	return u.String()
+}
+
+func (s *Scanner) buildAudioCacheURL(fileName string) string {
+	u := url.URL{
+		Scheme: "http",
+		Host:   s.hostIP + ":" + s.hostPort,
+		Path:   "/audio-cache/" + fileName,
 	}
 	return u.String()
 }

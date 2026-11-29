@@ -12,5 +12,10 @@
   "subtitles": "off",
   "hdmi_check": "yes",
   "hdmi_check_ip": "192.168.1.10",
-  "hide_folders": ""
+  "hide_folders": "",
+  "enc_audio": "no",
+  "enc_audio_codec": "eac3",
+  "enc_audio_bitrate": "640k",
+  "enc_audio_bitdepth": "16",
+  "enc_audio_ch": "6"
 }

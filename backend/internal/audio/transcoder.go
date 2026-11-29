@@ -1,0 +1,337 @@
+package audio
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+
+	"directstreamer/internal/config"
+)
+
+// Job represents a single audio transcoding request.
+type Job struct {
+	InputPath string
+	CleanPath string
+	CacheName string
+	Cfg       config.AppConfig
+}
+
+// Transcoder manages background ffmpeg audio transcoding with output verification.
+type Transcoder struct {
+	cacheDir   string
+	onComplete func()
+
+	encodeFunc func(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error
+	verifyFunc func(ctx context.Context, filePath string) error
+
+	mu       sync.Mutex
+	inFlight map[string]struct{}
+	queue    chan Job
+}
+
+// NewTranscoder creates a Transcoder storing verified outputs in cacheDir.
+func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
+	t := &Transcoder{
+		cacheDir:   cacheDir,
+		onComplete: onComplete,
+		inFlight:   make(map[string]struct{}),
+		queue:      make(chan Job, 256),
+	}
+	t.encodeFunc = defaultEncode
+	t.verifyFunc = VerifyAudioFile
+	return t
+}
+
+// Start cleans stale temporary files and processes transcoding jobs sequentially until ctx is canceled.
+func (t *Transcoder) Start(ctx context.Context) {
+	if err := os.MkdirAll(t.cacheDir, 0755); err != nil {
+		log.Printf("⚠️ Could not create audio cache dir %s: %v", t.cacheDir, err)
+		return
+	}
+	t.cleanStaleTempFiles()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-t.queue:
+			t.processJob(ctx, job)
+		}
+	}
+}
+
+func (t *Transcoder) cleanStaleTempFiles() {
+	entries, err := os.ReadDir(t.cacheDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".tmp.mka") {
+			_ = os.Remove(filepath.Join(t.cacheDir, entry.Name()))
+		}
+	}
+}
+
+// CacheFileName builds a deterministic cache filename for a media file and encoding settings.
+func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.AppConfig) string {
+	codec := normalizeCodec(cfg.EncAudioCodec)
+	key := fmt.Sprintf("%s|%d|%d|%s|%s|%s|%s",
+		cleanPath, size, modTimeUnix, codec,
+		strings.TrimSpace(cfg.EncAudioBitrate),
+		strings.TrimSpace(cfg.EncAudioBitdepth),
+		strings.TrimSpace(cfg.EncAudioCh),
+	)
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:8]) + "." + codec + ".mka"
+}
+
+// Lookup returns the cached transcoded filename if a valid non-empty file already exists.
+func (t *Transcoder) Lookup(cleanPath string, info os.FileInfo, cfg config.AppConfig) (string, bool) {
+	name := CacheFileName(cleanPath, info.Size(), info.ModTime().Unix(), cfg)
+	stat, err := os.Stat(filepath.Join(t.cacheDir, name))
+	if err == nil && !stat.IsDir() && stat.Size() > 0 {
+		return name, true
+	}
+	return name, false
+}
+
+// Enqueue schedules a file for background transcoding if not already cached or queued.
+func (t *Transcoder) Enqueue(inputPath, cleanPath string, info os.FileInfo, cfg config.AppConfig) {
+	cacheName, exists := t.Lookup(cleanPath, info, cfg)
+	if exists {
+		return
+	}
+
+	t.mu.Lock()
+	if _, active := t.inFlight[cacheName]; active {
+		t.mu.Unlock()
+		return
+	}
+	t.inFlight[cacheName] = struct{}{}
+	t.mu.Unlock()
+
+	job := Job{
+		InputPath: inputPath,
+		CleanPath: cleanPath,
+		CacheName: cacheName,
+		Cfg:       cfg,
+	}
+
+	select {
+	case t.queue <- job:
+	default:
+		t.mu.Lock()
+		delete(t.inFlight, cacheName)
+		t.mu.Unlock()
+		log.Printf("⚠️ Audio transcode queue full, skipping: %s", cleanPath)
+	}
+}
+
+func (t *Transcoder) processJob(ctx context.Context, job Job) {
+	defer func() {
+		t.mu.Lock()
+		delete(t.inFlight, job.CacheName)
+		t.mu.Unlock()
+	}()
+
+	finalPath := filepath.Join(t.cacheDir, job.CacheName)
+	if stat, err := os.Stat(finalPath); err == nil && stat.Size() > 0 {
+		return
+	}
+
+	if err := os.MkdirAll(t.cacheDir, 0755); err != nil {
+		log.Printf("❌ Audio transcode failed (mkdir): %v", err)
+		return
+	}
+
+	tmpPath := strings.TrimSuffix(finalPath, ".mka") + ".tmp.mka"
+	_ = os.Remove(tmpPath)
+
+	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s)",
+		job.CleanPath,
+		normalizeCodec(job.Cfg.EncAudioCodec),
+		job.Cfg.EncAudioBitrate,
+		job.Cfg.EncAudioBitdepth,
+		job.Cfg.EncAudioCh,
+	)
+
+	if err := t.encodeFunc(ctx, job.InputPath, tmpPath, job.Cfg); err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("❌ Audio transcode failed for %s: %v", job.CleanPath, err)
+		return
+	}
+
+	if err := t.verifyFunc(ctx, tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("❌ Transcoded audio failed verification for %s: %v", job.CleanPath, err)
+		return
+	}
+
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("❌ Could not finalize transcoded audio for %s: %v", job.CleanPath, err)
+		return
+	}
+
+	log.Printf("✅ Audio transcoded & verified: %s -> %s", job.CleanPath, job.CacheName)
+	if t.onComplete != nil {
+		t.onComplete()
+	}
+}
+
+func normalizeCodec(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "ac3":
+		return "ac3"
+	case "flac":
+		return "flac"
+	case "aac":
+		return "aac"
+	case "opus":
+		return "opus"
+	default:
+		return "eac3"
+	}
+}
+
+// BuildFFmpegArgs constructs the ffmpeg command arguments for transcoding the primary audio track.
+func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []string {
+	codec := normalizeCodec(cfg.EncAudioCodec)
+	args := []string{
+		"-y",
+		"-v", "error",
+		"-i", inputPath,
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-c:a", codec,
+	}
+
+	if codec == "opus" {
+		args = append(args, "-strict", "-2")
+	}
+
+	bitrate := strings.TrimSpace(cfg.EncAudioBitrate)
+	if bitrate != "" && codec != "flac" {
+		args = append(args, "-b:a", bitrate)
+	}
+
+	bitdepth := strings.TrimSpace(cfg.EncAudioBitdepth)
+	if codec == "flac" {
+		switch bitdepth {
+		case "16":
+			args = append(args, "-sample_fmt", "s16")
+		case "24":
+			args = append(args, "-sample_fmt", "s32", "-bits_per_raw_sample", "24")
+		case "32":
+			args = append(args, "-sample_fmt", "s32")
+		}
+	}
+
+	ch := strings.TrimSpace(cfg.EncAudioCh)
+	if ch != "" && !strings.EqualFold(ch, "auto") {
+		if n, err := strconv.Atoi(ch); err == nil && n > 0 {
+			args = append(args, "-ac", strconv.Itoa(n))
+		}
+	}
+
+	args = append(args, "-f", "matroska", outputPath)
+	return args
+}
+
+func defaultEncode(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error {
+	args := BuildFFmpegArgs(inputPath, outputPath, cfg)
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
+	}
+	return nil
+}
+
+type ffprobeResult struct {
+	Streams []struct {
+		CodecName string `json:"codec_name"`
+		Channels  int    `json:"channels"`
+		Duration  string `json:"duration"`
+	} `json:"streams"`
+	Format struct {
+		Duration string `json:"duration"`
+	} `json:"format"`
+}
+
+// VerifyAudioFile validates that filePath is a non-empty, valid, non-corrupt audio file
+// by inspecting its stream metadata with ffprobe and decoding every frame with ffmpeg.
+func VerifyAudioFile(ctx context.Context, filePath string) error {
+	stat, err := os.Stat(filePath)
+	if err != nil {
+		return fmt.Errorf("stat failed: %w", err)
+	}
+	if stat.Size() == 0 {
+		return fmt.Errorf("output file is empty")
+	}
+
+	// Stage 1: Verify stream metadata via ffprobe.
+	probeCmd := exec.CommandContext(ctx,
+		"ffprobe", "-v", "error",
+		"-select_streams", "a:0",
+		"-show_entries", "stream=codec_name,channels,duration",
+		"-show_entries", "format=duration",
+		"-of", "json",
+		filePath,
+	)
+	var probeOut, probeErr bytes.Buffer
+	probeCmd.Stdout = &probeOut
+	probeCmd.Stderr = &probeErr
+	if err := probeCmd.Run(); err != nil {
+		return fmt.Errorf("ffprobe failed: %v (%s)", err, strings.TrimSpace(probeErr.String()))
+	}
+
+	var parsed ffprobeResult
+	if err := json.Unmarshal(probeOut.Bytes(), &parsed); err != nil {
+		return fmt.Errorf("ffprobe JSON parse failed: %w", err)
+	}
+	if len(parsed.Streams) == 0 {
+		return fmt.Errorf("no audio stream found in output")
+	}
+	st := parsed.Streams[0]
+	if st.CodecName == "" || st.Channels <= 0 {
+		return fmt.Errorf("invalid audio stream metadata (codec=%q, channels=%d)", st.CodecName, st.Channels)
+	}
+
+	durStr := st.Duration
+	if durStr == "" || durStr == "N/A" {
+		durStr = parsed.Format.Duration
+	}
+	dur, err := strconv.ParseFloat(durStr, 64)
+	if err != nil || dur <= 0 {
+		return fmt.Errorf("invalid audio duration %q", durStr)
+	}
+
+	// Stage 2: Decode the entire audio file to null to catch truncated or corrupt frames.
+	decodeCmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-i", filePath, "-f", "null", "-")
+	var decodeErr bytes.Buffer
+	decodeCmd.Stderr = &decodeErr
+	if err := decodeCmd.Run(); err != nil {
+		return fmt.Errorf("ffmpeg decode check failed: %v (%s)", err, strings.TrimSpace(decodeErr.String()))
+	}
+	if msg := strings.TrimSpace(decodeErr.String()); msg != "" {
+		return fmt.Errorf("corrupt audio detected during decode: %s", msg)
+	}
+
+	return nil
+}

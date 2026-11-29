@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"directstreamer/internal/audio"
 	"directstreamer/internal/config"
 	"directstreamer/internal/logging"
 	"directstreamer/internal/media"
@@ -27,27 +28,32 @@ func main() {
 	hostIP := getEnv("BACKEND_IP", "127.0.0.1")
 	port := getEnv("PORT", "8282")
 	configPath := getEnv("CONFIG_PATH", "/ds-data/config.json")
+	audioCacheDir := getEnv("AUDIO_CACHE_DIR", "/ds-data/audio-cache")
 	publicDir := getEnv("PUBLIC_DIR", "/app/public")
 	webosKeyFile := getEnv("WEBOS_KEY_FILE", "/ds-data/.lgtv_key")
 
 	cfgStore := config.NewStore(configPath)
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
+	transcoder := audio.NewTranscoder(audioCacheDir, scanner.TriggerRebuild)
+	scanner.SetTranscoder(transcoder)
 	hdmiMonitor := webos.NewMonitor(cfgStore, webosKeyFile)
 	relayHub := relay.NewHub(hostIP, port)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go transcoder.Start(ctx)
 	go scanner.Watch(ctx)
 	go hdmiMonitor.Run(ctx)
 
 	srv := server.New(server.Dependencies{
-		ConfigStore: cfgStore,
-		Scanner:     scanner,
-		Broadcaster: broadcaster,
-		Relay:       relayHub,
-		MediaDir:    mediaDir,
-		PublicDir:   publicDir,
+		ConfigStore:   cfgStore,
+		Scanner:       scanner,
+		Broadcaster:   broadcaster,
+		Relay:         relayHub,
+		MediaDir:      mediaDir,
+		AudioCacheDir: audioCacheDir,
+		PublicDir:     publicDir,
 	})
 
 	httpServer := &http.Server{

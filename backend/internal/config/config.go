@@ -21,25 +21,35 @@ type AppConfig struct {
 	Dvforce     string `json:"dvforce"`
 	Tunneling   string `json:"tunneling"`
 	Subtitles   string `json:"subtitles"`
-	HdmiCheck   string `json:"hdmi_check"`
-	HdmiCheckIp string `json:"hdmi_check_ip"`
-	HideFolders string `json:"hide_folders"`
+	HdmiCheck        string `json:"hdmi_check"`
+	HdmiCheckIp      string `json:"hdmi_check_ip"`
+	HideFolders      string `json:"hide_folders"`
+	EncAudio         string `json:"enc_audio"`
+	EncAudioCodec    string `json:"enc_audio_codec"`
+	EncAudioBitrate  string `json:"enc_audio_bitrate"`
+	EncAudioBitdepth string `json:"enc_audio_bitdepth"`
+	EncAudioCh       string `json:"enc_audio_ch"`
 }
 
 // Default returns an AppConfig populated with safe fallback defaults.
 func Default() AppConfig {
 	return AppConfig{
-		AdbInstall:  "no",
-		Logcat:      "no",
-		LogcatMedia: "no",
-		LogcatHdmi:  "no",
-		LogcatFull:  "no",
-		ShowToasts:  "yes",
-		Fallback:    "yes",
-		Dvforce:     "yes",
-		Tunneling:   "no",
-		Subtitles:   "always",
-		HdmiCheck:   "no",
+		AdbInstall:       "no",
+		Logcat:           "no",
+		LogcatMedia:      "no",
+		LogcatHdmi:       "no",
+		LogcatFull:       "no",
+		ShowToasts:       "yes",
+		Fallback:         "yes",
+		Dvforce:          "yes",
+		Tunneling:        "no",
+		Subtitles:        "always",
+		HdmiCheck:        "no",
+		EncAudio:         "no",
+		EncAudioCodec:    "eac3",
+		EncAudioBitrate:  "640k",
+		EncAudioBitdepth: "16",
+		EncAudioCh:       "6",
 	}
 }
 

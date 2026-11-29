@@ -21,14 +21,15 @@ import (
 
 // Dependencies groups the services required by the HTTP server.
 type Dependencies struct {
-	ConfigStore *config.Store
-	Scanner     *media.Scanner
-	Broadcaster *logging.Broadcaster
-	Relay       *relay.Hub
-	MediaDir    string
-	PublicDir   string
-	HTTPClient  *http.Client
-	RestartADB  func()
+	ConfigStore   *config.Store
+	Scanner       *media.Scanner
+	Broadcaster   *logging.Broadcaster
+	Relay         *relay.Hub
+	MediaDir      string
+	AudioCacheDir string
+	PublicDir     string
+	HTTPClient    *http.Client
+	RestartADB    func()
 }
 
 // Server wires all HTTP endpoints for DirectStreamer.
@@ -37,6 +38,7 @@ type Server struct {
 	mux           *http.ServeMux
 	staticFS      fs.FS
 	streamHandler *stream.Handler
+	audioHandler  *stream.Handler
 }
 
 // New constructs a Server with all routes registered.
@@ -53,6 +55,9 @@ func New(deps Dependencies) *Server {
 		mux:           http.NewServeMux(),
 		staticFS:      web.StaticFS(),
 		streamHandler: stream.NewHandler(deps.MediaDir, deps.Scanner, deps.ConfigStore),
+	}
+	if deps.AudioCacheDir != "" {
+		s.audioHandler = stream.NewHandlerWithPrefix(deps.AudioCacheDir, "/audio-cache/", deps.Scanner, deps.ConfigStore)
 	}
 	s.registerRoutes()
 	return s
@@ -74,6 +79,9 @@ func (s *Server) registerRoutes() {
 		s.mux.HandleFunc("/api/local-stream/ws", s.deps.Relay.HandleWS)
 		s.mux.HandleFunc("/api/local-stream/push/", s.deps.Relay.HandlePush)
 		s.mux.HandleFunc("/stream-local/", s.deps.Relay.HandleStream)
+	}
+	if s.audioHandler != nil {
+		s.mux.Handle("/audio-cache/", s.audioHandler)
 	}
 	s.mux.Handle("/stream/", s.streamHandler)
 	s.mux.Handle("/download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.deps.PublicDir))))

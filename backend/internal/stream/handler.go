@@ -21,27 +21,34 @@ const (
 
 // Handler serves media files and sidecars over HTTP with Range support and throttling.
 type Handler struct {
-	mediaDir       string
-	scanner        *media.Scanner
-	cfgStore       *config.Store
-	bytesPerSec    int
+	mediaDir    string
+	urlPrefix   string
+	scanner     *media.Scanner
+	cfgStore    *config.Store
+	bytesPerSec int
 }
 
-// NewHandler creates a streaming HTTP handler rooted at mediaDir.
+// NewHandler creates a streaming HTTP handler rooted at mediaDir under /stream/.
 func NewHandler(mediaDir string, scanner *media.Scanner, cfgStore *config.Store) *Handler {
+	return NewHandlerWithPrefix(mediaDir, "/stream/", scanner, cfgStore)
+}
+
+// NewHandlerWithPrefix creates a streaming HTTP handler rooted at mediaDir under urlPrefix.
+func NewHandlerWithPrefix(mediaDir, urlPrefix string, scanner *media.Scanner, cfgStore *config.Store) *Handler {
 	absRoot, err := filepath.Abs(mediaDir)
 	if err != nil {
 		absRoot = filepath.Clean(mediaDir)
 	}
 	return &Handler{
 		mediaDir:    absRoot,
+		urlPrefix:   urlPrefix,
 		scanner:     scanner,
 		cfgStore:    cfgStore,
 		bytesPerSec: defaultThrottleBytesPerSec,
 	}
 }
 
-// ServeHTTP handles /stream/<relPath> requests.
+// ServeHTTP handles <urlPrefix><relPath> requests.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Headers", "Range, Content-Type")
@@ -52,7 +59,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reqPath := strings.TrimPrefix(r.URL.Path, "/stream/")
+	reqPath := strings.TrimPrefix(r.URL.Path, h.urlPrefix)
 	targetFile, ok := h.resolveSafePath(reqPath)
 	if !ok {
 		http.Error(w, "Invalid path", http.StatusBadRequest)

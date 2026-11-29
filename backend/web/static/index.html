@@ -90,6 +90,36 @@
                 <label for="cfg-hdmi-check-ip">LG WebOS TV IP (HDMI Check)</label>
                 <input type="text" id="cfg-hdmi-check-ip">
             </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio">Transcode Audio on Start (FFmpeg)</label>
+                <select id="cfg-enc-audio"><option value="no">no</option><option value="yes">yes</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-codec">Audio Codec</label>
+                <select id="cfg-enc-audio-codec">
+                    <option value="eac3">eac3</option>
+                    <option value="ac3">ac3</option>
+                    <option value="flac">flac</option>
+                    <option value="aac">aac</option>
+                    <option value="opus">opus</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-bitrate">Audio Bitrate (e.g. 640k, 448k)</label>
+                <input type="text" id="cfg-enc-audio-bitrate" placeholder="640k">
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-bitdepth">Audio Bit Depth (for FLAC: 16, 24, 32)</label>
+                <select id="cfg-enc-audio-bitdepth">
+                    <option value="16">16</option>
+                    <option value="24">24</option>
+                    <option value="32">32</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-ch">Audio Channels (e.g. 2, 6, 8, auto)</label>
+                <input type="text" id="cfg-enc-audio-ch" placeholder="6">
+            </div>
             <div class="form-actions">
                 <button class="btn-tv" type="submit">Save Configuration</button>
             </div>

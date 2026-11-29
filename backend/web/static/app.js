@@ -144,6 +144,11 @@
             document.getElementById('cfg-subtitles').value = data.subtitles || 'always';
             document.getElementById('cfg-hdmi-check').value = data.hdmi_check || 'no';
             document.getElementById('cfg-hdmi-check-ip').value = data.hdmi_check_ip || '';
+            document.getElementById('cfg-enc-audio').value = data.enc_audio || 'no';
+            document.getElementById('cfg-enc-audio-codec').value = data.enc_audio_codec || 'eac3';
+            document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
+            document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
+            document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
         } catch (e) {
             alert('Failed to load settings.');
         }
@@ -164,7 +169,12 @@
             tunneling: document.getElementById('cfg-tunneling').value,
             subtitles: document.getElementById('cfg-subtitles').value,
             hdmi_check: document.getElementById('cfg-hdmi-check').value,
-            hdmi_check_ip: document.getElementById('cfg-hdmi-check-ip').value.trim()
+            hdmi_check_ip: document.getElementById('cfg-hdmi-check-ip').value.trim(),
+            enc_audio: document.getElementById('cfg-enc-audio').value,
+            enc_audio_codec: document.getElementById('cfg-enc-audio-codec').value,
+            enc_audio_bitrate: document.getElementById('cfg-enc-audio-bitrate').value.trim(),
+            enc_audio_bitdepth: document.getElementById('cfg-enc-audio-bitdepth').value,
+            enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim()
         };
 
         try {
