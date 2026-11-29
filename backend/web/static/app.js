@@ -206,12 +206,87 @@
         }
     }
 
+    let currentObjectUrl = null;
+
+    function releaseObjectUrl() {
+        if (currentObjectUrl) {
+            URL.revokeObjectURL(currentObjectUrl);
+            currentObjectUrl = null;
+        }
+    }
+
     function closePlayerModal() {
         const modal = document.getElementById('player-modal');
         const player = document.getElementById('video-player');
         player.pause();
-        player.src = '';
+        player.removeAttribute('src');
+        player.load();
         modal.style.display = 'none';
+        releaseObjectUrl();
+    }
+
+    function playLocalFile(file) {
+        if (!file) return;
+        if (!file.type.startsWith('video/') && !/\.(mkv|mp4|webm|mov|m4v)$/i.test(file.name)) {
+            alert('That does not look like a video file.');
+            return;
+        }
+        releaseObjectUrl();
+        currentObjectUrl = URL.createObjectURL(file);
+        playInBrowser(currentObjectUrl);
+    }
+
+    function extractDroppedUrl(dataTransfer) {
+        const uriList = dataTransfer.getData('text/uri-list');
+        const text = uriList || dataTransfer.getData('text/plain') || '';
+        const first = text.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith('#'));
+        return first && /^https?:\/\//i.test(first) ? first : null;
+    }
+
+    function initDropZone() {
+        const zone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('drop-file-input');
+
+        zone.addEventListener('click', () => fileInput.click());
+        zone.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInput.click();
+            }
+        });
+        fileInput.addEventListener('change', () => {
+            playLocalFile(fileInput.files[0]);
+            fileInput.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(type => {
+            zone.addEventListener(type, e => {
+                e.preventDefault();
+                zone.classList.add('dragover');
+            });
+        });
+        ['dragleave', 'drop'].forEach(type => {
+            zone.addEventListener(type, e => {
+                e.preventDefault();
+                zone.classList.remove('dragover');
+            });
+        });
+        zone.addEventListener('drop', e => {
+            const dt = e.dataTransfer;
+            if (dt.files && dt.files.length > 0) {
+                playLocalFile(dt.files[0]);
+                return;
+            }
+            const url = extractDroppedUrl(dt);
+            if (url) {
+                document.getElementById('play-url-input').value = url;
+            }
+        });
+
+        // Stop the browser from navigating away if a file is dropped outside the zone.
+        ['dragover', 'drop'].forEach(type => {
+            window.addEventListener(type, e => e.preventDefault());
+        });
     }
 
     document.querySelectorAll('.nav-link').forEach(link => {
@@ -232,6 +307,7 @@
         playOnTV(document.getElementById('play-url-input').value.trim(), null, null, null);
     });
 
+    initDropZone();
     initLogs();
     switchTab('file-list-section');
     loadFiles();

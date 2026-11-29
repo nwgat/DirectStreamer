@@ -221,3 +221,39 @@ button:hover {
     padding: 24px;
     color: #999;
 }
+
+#drop-zone {
+    border: 2px dashed #555;
+    border-radius: 8px;
+    padding: 36px 20px;
+    margin-bottom: 18px;
+    cursor: pointer;
+    background: #1b1b1b;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+#drop-zone:hover,
+#drop-zone:focus,
+#drop-zone.dragover {
+    border-color: #007bff;
+    background: #17212e;
+    outline: none;
+}
+
+.drop-title {
+    font-size: 1.1em;
+    font-weight: bold;
+    color: #fff;
+    margin-bottom: 6px;
+}
+
+.drop-hint {
+    font-size: 0.85em;
+    color: #999;
+}
+
+.drop-divider {
+    color: #777;
+    font-size: 0.85em;
+    margin-bottom: 14px;
+}

@@ -23,6 +23,12 @@
     </section>
 
     <section id="play-url-section" class="content-section">
+        <div id="drop-zone" tabindex="0" role="button" aria-label="Drop a video file or link here, or click to browse">
+            <div class="drop-title">Drop a video file or link here</div>
+            <div class="drop-hint">or click to browse &middot; local files play in the browser only (the TV needs a server URL)</div>
+            <input type="file" id="drop-file-input" accept="video/*,.mkv,.mp4,.webm" hidden>
+        </div>
+        <div class="drop-divider">or paste a URL</div>
         <input type="text" id="play-url-input" placeholder="Enter custom video URL (e.g., http://...)">
         <div class="play-url-actions">
             <button id="btn-play-url-browser" class="btn-browser" type="button">▶ Browser</button>
