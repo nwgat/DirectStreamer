@@ -44,6 +44,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val SEEK_REINIT_DELAY_MS = 500L
         private const val SEEK_DEBOUNCE_MS = 800L
         private const val SEEK_INCREMENT_MS = 15000L
+        private const val TRACK_APPLY_DEBOUNCE_MS = 400L
+        private const val TRACK_HOLD_REPEAT_INTERVAL_MS = 120L
         private const val OSD_HIDE_DELAY_MS = 2000L
         private const val MAX_RETRY_COUNT = 5
     }
@@ -64,12 +66,84 @@ class PlayerActivity : AppCompatActivity() {
         .build()
 
     private val playbackHandler = Handler(Looper.getMainLooper())
+    private val trackHandler = Handler(Looper.getMainLooper())
     private val osdHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable { osdToast.visibility = View.GONE }
 
     private var isFirstFrameRendered = false
     private var retryCount = 0
     private var pendingSeekPositionMs = C.TIME_UNSET
+
+    private inner class TrackCycler(
+        private val trackType: Int,
+        private val prefix: String,
+        private val allowDisable: Boolean
+    ) {
+        private var pendingOptions: List<TrackManager.TrackOption> = emptyList()
+        private var pendingIndex: Int = -1
+        private var lastStepTimeMs: Long = 0L
+
+        private val applyRunnable = Runnable {
+            val activePlayer = player
+            val option = pendingOptions.getOrNull(pendingIndex)
+            resetState()
+            if (activePlayer != null && option != null) {
+                TrackManager.applyTrackOption(activePlayer, trackType, option)
+            }
+        }
+
+        fun step(isRepeat: Boolean) {
+            val activePlayer = player ?: run {
+                showToast("$prefix: Player not ready")
+                return
+            }
+
+            val now = android.os.SystemClock.uptimeMillis()
+            if (isRepeat && now - lastStepTimeMs < TRACK_HOLD_REPEAT_INTERVAL_MS) {
+                return
+            }
+            lastStepTimeMs = now
+
+            if (pendingOptions.isEmpty() || pendingIndex == -1) {
+                val trackList = TrackManager.getTrackList(activePlayer, trackType, allowDisable)
+                if (trackList.options.isEmpty()) {
+                    showToast("$prefix: None available")
+                    return
+                }
+                pendingOptions = trackList.options
+                pendingIndex = trackList.activeIndex
+            }
+
+            // Advance continuously and wrap cleanly past "Off" without stopping
+            pendingIndex = if (pendingIndex == -1) 0 else (pendingIndex + 1) % pendingOptions.size
+            val chosen = pendingOptions[pendingIndex]
+
+            val totalTracks = if (allowDisable) pendingOptions.size - 1 else pendingOptions.size
+            val displayText = if (chosen.descriptor == null) {
+                "$prefix: Off"
+            } else {
+                val trackNum = if (allowDisable) pendingIndex else pendingIndex + 1
+                "$prefix ($trackNum/$totalTracks): ${chosen.label}"
+            }
+            showToast(displayText)
+
+            trackHandler.removeCallbacks(applyRunnable)
+            trackHandler.postDelayed(applyRunnable, TRACK_APPLY_DEBOUNCE_MS)
+        }
+
+        fun cancel() {
+            trackHandler.removeCallbacks(applyRunnable)
+            resetState()
+        }
+
+        private fun resetState() {
+            pendingOptions = emptyList()
+            pendingIndex = -1
+        }
+    }
+
+    private val subtitleCycler = TrackCycler(C.TRACK_TYPE_TEXT, "Subtitle", allowDisable = true)
+    private val audioCycler = TrackCycler(C.TRACK_TYPE_AUDIO, "Audio", allowDisable = false)
 
     private val executeSeekRunnable = Runnable {
         if (pendingSeekPositionMs != C.TIME_UNSET) {
@@ -310,6 +384,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        subtitleCycler.cancel()
+        audioCycler.cancel()
         playbackHandler.removeCallbacks(executeSeekRunnable)
         playbackHandler.removeCallbacksAndMessages(null)
         val playerToRelease = player ?: return
@@ -377,17 +453,11 @@ class PlayerActivity : AppCompatActivity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (event.repeatCount == 0) {
-                    val trackInfo = TrackManager.cycleTracks(player, C.TRACK_TYPE_TEXT, allowDisable = true)
-                    showToast("Subtitle: $trackInfo")
-                }
+                subtitleCycler.step(isRepeat = event.repeatCount > 0)
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (event.repeatCount == 0) {
-                    val trackInfo = TrackManager.cycleTracks(player, C.TRACK_TYPE_AUDIO, allowDisable = false)
-                    showToast("Audio: $trackInfo")
-                }
+                audioCycler.step(isRepeat = event.repeatCount > 0)
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {

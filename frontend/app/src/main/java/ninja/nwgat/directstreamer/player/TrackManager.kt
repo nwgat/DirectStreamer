@@ -12,7 +12,17 @@ object TrackManager {
     const val EXTERNAL_SRT_ID = "ext-srt"
     const val EXTERNAL_SRT_LABEL = "External (SRT)"
 
-    private data class TrackDescriptor(val group: Tracks.Group, val trackIndex: Int)
+    data class TrackDescriptor(val group: Tracks.Group, val trackIndex: Int)
+
+    data class TrackOption(
+        val descriptor: TrackDescriptor?,
+        val label: String
+    )
+
+    data class TrackList(
+        val options: List<TrackOption>,
+        val activeIndex: Int
+    )
 
     fun selectExternalSubtitle(player: ExoPlayer): Boolean {
         for (group in player.currentTracks.groups) {
@@ -49,64 +59,64 @@ object TrackManager {
         return true
     }
 
-    fun cycleTracks(player: ExoPlayer?, trackType: Int, allowDisable: Boolean): String {
-        val activePlayer = player ?: return "Player not ready"
-        return try {
-            val availableOptions = mutableListOf<TrackDescriptor?>()
-            if (allowDisable) availableOptions.add(null)
+    fun getTrackList(player: ExoPlayer, trackType: Int, allowDisable: Boolean): TrackList {
+        val options = mutableListOf<TrackOption>()
+        if (allowDisable) {
+            options.add(TrackOption(descriptor = null, label = "Off"))
+        }
 
-            var activeSelectionIndex = if (
-                allowDisable && activePlayer.trackSelectionParameters.disabledTrackTypes.contains(trackType)
-            ) 0 else -1
+        var activeIndex = if (
+            allowDisable && player.trackSelectionParameters.disabledTrackTypes.contains(trackType)
+        ) 0 else -1
 
-            for (group in activePlayer.currentTracks.groups) {
-                if (group.type != trackType) continue
-                for (i in 0 until group.length) {
-                    if (group.isTrackSupported(i)) {
-                        availableOptions.add(TrackDescriptor(group, i))
-                        if (group.isTrackSelected(i) && activeSelectionIndex == -1) {
-                            activeSelectionIndex = availableOptions.lastIndex
-                        }
+        var trackCounter = 0
+        for (group in player.currentTracks.groups) {
+            if (group.type != trackType) continue
+            for (i in 0 until group.length) {
+                if (group.isTrackSupported(i)) {
+                    trackCounter++
+                    val format = group.getTrackFormat(i)
+                    val readableLang = format.language?.let { lang ->
+                        val display = Locale(lang).displayLanguage
+                        if (display.isNotEmpty()) display.replaceFirstChar { it.uppercase() } else lang
+                    }
+                    val label = format.label ?: readableLang ?: "Track $trackCounter"
+                    options.add(TrackOption(TrackDescriptor(group, i), label))
+                    if (group.isTrackSelected(i) && activeIndex == -1) {
+                        activeIndex = options.lastIndex
                     }
                 }
             }
+        }
 
-            if (availableOptions.isEmpty()) return "None available"
+        return TrackList(options = options, activeIndex = activeIndex)
+    }
 
-            val nextIndex = if (activeSelectionIndex == -1) 0 else (activeSelectionIndex + 1) % availableOptions.size
-            val chosenTrack = availableOptions[nextIndex]
-            val selectionBuilder = activePlayer.trackSelectionParameters.buildUpon()
-
-            val trackName = if (chosenTrack == null) {
+    fun applyTrackOption(player: ExoPlayer, trackType: Int, option: TrackOption) {
+        try {
+            val selectionBuilder = player.trackSelectionParameters.buildUpon()
+            if (option.descriptor == null) {
                 selectionBuilder.setTrackTypeDisabled(trackType, true)
-                "Off"
             } else {
                 selectionBuilder.setTrackTypeDisabled(trackType, false)
                 selectionBuilder.clearOverridesOfType(trackType)
                 selectionBuilder.setOverrideForType(
-                    TrackSelectionOverride(chosenTrack.group.mediaTrackGroup, chosenTrack.trackIndex)
+                    TrackSelectionOverride(
+                        option.descriptor.group.mediaTrackGroup,
+                        option.descriptor.trackIndex
+                    )
                 )
-
-                val format = chosenTrack.group.getTrackFormat(chosenTrack.trackIndex)
-                val readableLang = format.language?.let { lang ->
-                    val display = Locale(lang).displayLanguage
-                    if (display.isNotEmpty()) display.replaceFirstChar { it.uppercase() } else lang
-                }
-                format.label ?: readableLang ?: "Track ${chosenTrack.trackIndex + 1}"
             }
 
-            activePlayer.trackSelectionParameters = selectionBuilder.build()
+            player.trackSelectionParameters = selectionBuilder.build()
 
             // Amlogic hardware decoders often panic when the audio format is swapped mid-stream.
             // A synchronous seekTo flushes the pipeline and allows a safe transition.
             if (trackType == C.TRACK_TYPE_AUDIO) {
-                activePlayer.seekTo(activePlayer.currentPosition)
+                player.seekTo(player.currentPosition)
             }
-
-            trackName
         } catch (e: Exception) {
-            Log.e(TAG, "Error cycling tracks", e)
-            "Cycle Error: ${e.message}"
+            Log.e(TAG, "Error applying track selection", e)
         }
     }
 }
