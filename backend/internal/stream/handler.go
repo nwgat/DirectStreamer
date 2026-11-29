@@ -81,7 +81,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ContentTypeForPath(reqPath))
 
 	fileSize := stat.Size()
-	start, end, isPartial, err := parseRange(rangeHeader, fileSize)
+	start, end, isPartial, err := ParseRange(rangeHeader, fileSize)
 	if err != nil {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", fileSize))
 		http.Error(w, "Range Not Satisfiable", http.StatusRequestedRangeNotSatisfiable)
@@ -169,7 +169,8 @@ func ContentTypeForPath(path string) string {
 	}
 }
 
-func parseRange(rangeHeader string, fileSize int64) (start, end int64, isPartial bool, err error) {
+// ParseRange parses an HTTP Range header against fileSize.
+func ParseRange(rangeHeader string, fileSize int64) (start, end int64, isPartial bool, err error) {
 	if fileSize <= 0 {
 		return 0, -1, false, nil
 	}

@@ -207,12 +207,94 @@
     }
 
     let currentObjectUrl = null;
+    let selectedLocalFile = null;
+    let relaySocket = null;
+    let relayStreamUrl = null;
+    const activeRelayUploads = new Map();
 
     function releaseObjectUrl() {
         if (currentObjectUrl) {
             URL.revokeObjectURL(currentObjectUrl);
             currentObjectUrl = null;
         }
+    }
+
+    function stopLocalRelay() {
+        activeRelayUploads.forEach(controller => controller.abort());
+        activeRelayUploads.clear();
+        if (relaySocket) {
+            relaySocket.onclose = null;
+            relaySocket.close();
+            relaySocket = null;
+        }
+        relayStreamUrl = null;
+    }
+
+    function formatBytes(bytes) {
+        if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
+        if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+        return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    }
+
+    function startLocalRelay(file) {
+        stopLocalRelay();
+        selectedLocalFile = file;
+
+        const titleEl = document.getElementById('drop-title');
+        const hintEl = document.getElementById('drop-hint');
+        const urlInput = document.getElementById('play-url-input');
+
+        titleEl.textContent = file.name + ' (' + formatBytes(file.size) + ')';
+        hintEl.textContent = 'Connecting relay to backend...';
+
+        const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const params = new URLSearchParams({ name: file.name, size: String(file.size) });
+        const ws = new WebSocket(wsProto + '//' + location.host + '/api/local-stream/ws?' + params.toString());
+        relaySocket = ws;
+
+        ws.onmessage = event => {
+            let msg;
+            try {
+                msg = JSON.parse(event.data);
+            } catch (e) {
+                return;
+            }
+
+            if (msg.type === 'ready') {
+                relayStreamUrl = msg.url;
+                urlInput.value = msg.url;
+                hintEl.textContent = 'Ready — click ▶ Browser or 📺 TV (keep this tab open while playing on TV)';
+            } else if (msg.type === 'fetch') {
+                const slice = file.slice(msg.start, msg.end + 1);
+                const controller = new AbortController();
+                activeRelayUploads.set(msg.req_id, controller);
+
+                fetch('/api/local-stream/push/' + encodeURIComponent(msg.req_id), {
+                    method: 'POST',
+                    body: slice,
+                    signal: controller.signal
+                })
+                    .catch(() => {})
+                    .finally(() => activeRelayUploads.delete(msg.req_id));
+            } else if (msg.type === 'cancel') {
+                const controller = activeRelayUploads.get(msg.req_id);
+                if (controller) {
+                    controller.abort();
+                    activeRelayUploads.delete(msg.req_id);
+                }
+            }
+        };
+
+        ws.onerror = () => {
+            hintEl.textContent = 'Relay connection failed — local playback in Browser still works.';
+        };
+
+        ws.onclose = () => {
+            activeRelayUploads.forEach(controller => controller.abort());
+            activeRelayUploads.clear();
+            relayStreamUrl = null;
+            hintEl.textContent = 'Relay disconnected — drop the file again to stream to TV.';
+        };
     }
 
     function closePlayerModal() {
@@ -225,15 +307,13 @@
         releaseObjectUrl();
     }
 
-    function playLocalFile(file) {
+    function selectLocalFile(file) {
         if (!file) return;
         if (!file.type.startsWith('video/') && !/\.(mkv|mp4|webm|mov|m4v)$/i.test(file.name)) {
             alert('That does not look like a video file.');
             return;
         }
-        releaseObjectUrl();
-        currentObjectUrl = URL.createObjectURL(file);
-        playInBrowser(currentObjectUrl);
+        startLocalRelay(file);
     }
 
     function extractDroppedUrl(dataTransfer) {
@@ -255,7 +335,7 @@
             }
         });
         fileInput.addEventListener('change', () => {
-            playLocalFile(fileInput.files[0]);
+            selectLocalFile(fileInput.files[0]);
             fileInput.value = '';
         });
 
@@ -274,11 +354,13 @@
         zone.addEventListener('drop', e => {
             const dt = e.dataTransfer;
             if (dt.files && dt.files.length > 0) {
-                playLocalFile(dt.files[0]);
+                selectLocalFile(dt.files[0]);
                 return;
             }
             const url = extractDroppedUrl(dt);
             if (url) {
+                stopLocalRelay();
+                selectedLocalFile = null;
                 document.getElementById('play-url-input').value = url;
             }
         });
@@ -301,7 +383,14 @@
     document.getElementById('close-modal').addEventListener('click', closePlayerModal);
 
     document.getElementById('btn-play-url-browser').addEventListener('click', () => {
-        playInBrowser(document.getElementById('play-url-input').value.trim());
+        const inputUrl = document.getElementById('play-url-input').value.trim();
+        if (selectedLocalFile && inputUrl === relayStreamUrl) {
+            releaseObjectUrl();
+            currentObjectUrl = URL.createObjectURL(selectedLocalFile);
+            playInBrowser(currentObjectUrl);
+            return;
+        }
+        playInBrowser(inputUrl);
     });
     document.getElementById('btn-play-url-tv').addEventListener('click', () => {
         playOnTV(document.getElementById('play-url-input').value.trim(), null, null, null);

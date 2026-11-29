@@ -13,6 +13,7 @@ import (
 	"directstreamer/internal/config"
 	"directstreamer/internal/logging"
 	"directstreamer/internal/media"
+	"directstreamer/internal/relay"
 	"directstreamer/internal/server"
 	"directstreamer/internal/webos"
 )
@@ -32,6 +33,7 @@ func main() {
 	cfgStore := config.NewStore(configPath)
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
 	hdmiMonitor := webos.NewMonitor(cfgStore, webosKeyFile)
+	relayHub := relay.NewHub(hostIP, port)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -43,6 +45,7 @@ func main() {
 		ConfigStore: cfgStore,
 		Scanner:     scanner,
 		Broadcaster: broadcaster,
+		Relay:       relayHub,
 		MediaDir:    mediaDir,
 		PublicDir:   publicDir,
 	})

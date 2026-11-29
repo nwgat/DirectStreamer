@@ -14,6 +14,7 @@ import (
 	"directstreamer/internal/config"
 	"directstreamer/internal/logging"
 	"directstreamer/internal/media"
+	"directstreamer/internal/relay"
 	"directstreamer/internal/stream"
 	"directstreamer/web"
 )
@@ -23,6 +24,7 @@ type Dependencies struct {
 	ConfigStore *config.Store
 	Scanner     *media.Scanner
 	Broadcaster *logging.Broadcaster
+	Relay       *relay.Hub
 	MediaDir    string
 	PublicDir   string
 	HTTPClient  *http.Client
@@ -68,6 +70,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/files", s.handleFiles)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
+	if s.deps.Relay != nil {
+		s.mux.HandleFunc("/api/local-stream/ws", s.deps.Relay.HandleWS)
+		s.mux.HandleFunc("/api/local-stream/push/", s.deps.Relay.HandlePush)
+		s.mux.HandleFunc("/stream-local/", s.deps.Relay.HandleStream)
+	}
 	s.mux.Handle("/stream/", s.streamHandler)
 	s.mux.Handle("/download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.deps.PublicDir))))
 }
