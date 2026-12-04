@@ -1,7 +1,9 @@
 package ninja.nwgat.directstreamer
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +13,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -75,8 +78,23 @@ class PlayerActivity : AppCompatActivity() {
 		if (pendingSeekPositionMs != C.TIME_UNSET) {
 			val targetPos = pendingSeekPositionMs
 			pendingSeekPositionMs = C.TIME_UNSET
-			releasePlayer()
+			releasePlayer(resetHdrMode = false)
 			watchdogHandler.postDelayed({ videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) } }, 500) 
+		}
+	}
+
+	private fun isHdrTypeString(type: String): Boolean {
+		val lower = type.lowercase()
+		return lower.contains("hdr") || lower.contains("dolby") || lower.contains("dovi") || lower.contains("hlg")
+	}
+
+	private fun updateWindowHdrMode(enableHdr: Boolean) {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+			val targetMode = if (enableHdr) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+			if (window.colorMode != targetMode) {
+				window.colorMode = targetMode
+				android.util.Log.i("DirectStreamer", "Window colorMode set to ${if (enableHdr) "HDR" else "DEFAULT"}")
+			}
 		}
 	}
 
@@ -92,6 +110,7 @@ class PlayerActivity : AppCompatActivity() {
 		subtitleUrl = intent.getStringExtra("SUBTITLE_URL")
 		audioUrl = intent.getStringExtra("AUDIO_URL")
         hdrType = intent.getStringExtra("HDR_TYPE") ?: ""
+		updateWindowHdrMode(isHdrTypeString(hdrType))
 	}
 
     override fun onNewIntent(intent: Intent?) {
@@ -107,7 +126,9 @@ class PlayerActivity : AppCompatActivity() {
             subtitleUrl = newSub
             audioUrl = newAudio
             hdrType = newHdr
-            releasePlayer()
+            val keepHdr = isHdrTypeString(newHdr)
+            releasePlayer(resetHdrMode = !keepHdr)
+            updateWindowHdrMode(keepHdr)
             watchdogHandler.postDelayed({ initializePlayer(newUrl, newSub, newAudio, 0L) }, DECODER_FLUSH_STARTUP_DELAY_MS)
         }
     }
@@ -200,7 +221,12 @@ class PlayerActivity : AppCompatActivity() {
 
 		trackSelector.setParameters(trackParams)
 
-		player = ExoPlayer.Builder(this).setRenderersFactory(renderersFactory).setTrackSelector(trackSelector).setLoadControl(loadControl).build()
+		player = ExoPlayer.Builder(this)
+			.setRenderersFactory(renderersFactory)
+			.setTrackSelector(trackSelector)
+			.setLoadControl(loadControl)
+			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
+			.build()
 		
 		val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
 			.setUsage(C.USAGE_MEDIA)
@@ -212,6 +238,31 @@ class PlayerActivity : AppCompatActivity() {
 		player?.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
 
 		player?.addListener(object : Player.Listener {
+			override fun onTracksChanged(tracks: Tracks) {
+				var hasHdrVideo = isHdrTypeString(hdrType)
+				if (!hasHdrVideo) {
+					for (group in tracks.groups) {
+						if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+							for (i in 0 until group.length) {
+								if (group.isTrackSelected(i)) {
+									val format = group.getTrackFormat(i)
+									val colorTransfer = format.colorInfo?.colorTransfer ?: Format.NO_VALUE
+									if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+										colorTransfer == C.COLOR_TRANSFER_ST2084 ||
+										colorTransfer == C.COLOR_TRANSFER_HLG
+									) {
+										hasHdrVideo = true
+										break
+									}
+								}
+							}
+						}
+						if (hasHdrVideo) break
+					}
+				}
+				updateWindowHdrMode(hasHdrVideo)
+			}
+
 			override fun onPlaybackStateChanged(playbackState: Int) {
 				if (playbackState == Player.STATE_READY) {
                     
@@ -354,12 +405,15 @@ class PlayerActivity : AppCompatActivity() {
 	    // Ensure we always resume cleanly from where we left off, even if a codec panics
 	    val resumePos = player?.currentPosition?.takeIf { it > 0 } ?: fallbackPos
 		watchdogHandler.removeCallbacksAndMessages(null); retryCount++
-		releasePlayer()
+		releasePlayer(resetHdrMode = false)
 		watchdogHandler.postDelayed({ videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, resumePos) } }, DECODER_FLUSH_RETRY_DELAY_MS)
 	}
 
-	private fun releasePlayer() {
+	private fun releasePlayer(resetHdrMode: Boolean = true) {
 		seekHandler.removeCallbacks(executeSeekRunnable); watchdogHandler.removeCallbacksAndMessages(null)
+		if (resetHdrMode) {
+			updateWindowHdrMode(false)
+		}
 		val playerToRelease = player ?: return
 		playerToRelease.playWhenReady = false
 		playerToRelease.clearVideoSurface()
@@ -485,7 +539,7 @@ class PlayerActivity : AppCompatActivity() {
 		return super.onKeyDown(keyCode, event)
 	}
 
-	override fun onPause() { super.onPause(); releasePlayer(); osdHandler.removeCallbacksAndMessages(null) }
-	override fun onStop() { super.onStop(); releasePlayer(); osdHandler.removeCallbacksAndMessages(null) }
-	override fun onDestroy() { super.onDestroy(); releasePlayer(); osdHandler.removeCallbacksAndMessages(null) }
+	override fun onPause() { super.onPause(); player?.pause(); osdHandler.removeCallbacksAndMessages(null) }
+	override fun onStop() { super.onStop(); releasePlayer(resetHdrMode = true); osdHandler.removeCallbacksAndMessages(null) }
+	override fun onDestroy() { super.onDestroy(); releasePlayer(resetHdrMode = true); osdHandler.removeCallbacksAndMessages(null) }
 }

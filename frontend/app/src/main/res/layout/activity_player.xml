@@ -8,6 +8,7 @@
 		android:id="@+id/player_view"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
+		app:keep_content_on_player_reset="true"
 		app:shutter_background_color="#000000"
 		app:surface_type="surface_view"
 		app:use_controller="false" />
