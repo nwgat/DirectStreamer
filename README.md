@@ -24,7 +24,7 @@ why you say? many of the current options have horrible HDR compatibility issues
 *   **Enhanced HDR & Dolby Vision:**
     *   Detect DoVi/HDR10/HLG in media files and automatically select the correct decoder (bypasses Android/Amlogic quirks)
     *   Disable DoVi 07.06 (Profile 7) and force fallback to HDR10 (`fallback=yes`)
-    *   Force Amlogic hardware decoder for DV Profile 5/8 (`dvforce=yes`)
+    *   Force hardware Dolby Vision decoder for DV Profile 5/8 (`dvforce=yes` universal, or `dvforce=amlogic`)
     *   Holds HDR/Dolby Vision window mode when paused (and across seeks/retries) instead of dropping back to SDR
 
 *   **Smart Playback & Audio:**
@@ -47,7 +47,7 @@ why you say? many of the current options have horrible HDR compatibility issues
 
 ## Tested Hardware
 * Mostly tested on my [Xiaomi TV Box S (3rd Gen) aka Twilight](https://www.androidtv-guide.com/streaming-gaming/xiaomi-tv-box-s-v3/)
-  Should hopefully work on other Amlogic devices, as it currently targets Amlogic decoders.
+  Should hopefully work on other Android TV devices with Dolby Vision support, as decoder selection is hardware-agnostic.
 
 ## 🚀 Getting Started
 

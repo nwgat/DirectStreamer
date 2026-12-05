@@ -28,7 +28,7 @@ class DirectStreamerRenderersFactory(
     }
 
     init {
-        setMediaCodecSelector(AmlogicDolbyVisionCodecSelector())
+        setMediaCodecSelector(DolbyVisionCodecSelector())
         setEnableDecoderFallback(AppConfig.fallback)
     }
 
@@ -96,14 +96,38 @@ class DirectStreamerRenderersFactory(
                     hdrType.contains("Profile 5") ||
                     hdrType.contains("Profile 8")
 
-                if (AppConfig.dvforce && isProfile5or8 && format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
-                    val targetInfo = infos.find { it.name.equals(AMLOGIC_DV_DECODER, ignoreCase = true) }
-                    if (targetInfo != null) {
-                        infos.remove(targetInfo)
-                        infos.add(0, targetInfo)
-                        Log.i(TAG, "🎯 [DV-FORCE] Prioritized $AMLOGIC_DV_DECODER for DV Profile 5/8")
-                    } else {
-                        Log.w(TAG, "⚠️ [DV-FORCE] Target decoder $AMLOGIC_DV_DECODER not found in available codecs!")
+                if (isProfile5or8 && format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+                    val targetInfo = when (AppConfig.dvforce) {
+                        "amlogic" -> infos.find { it.name.equals(AMLOGIC_DV_DECODER, ignoreCase = true) }
+                        "yes" -> {
+                            val isHardwareDv: (MediaCodecInfo) -> Boolean = { info ->
+                                info.hardwareAccelerated &&
+                                    !info.softwareOnly &&
+                                    info.mimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
+                            }
+                            infos.find { info ->
+                                val name = info.name.lowercase()
+                                isHardwareDv(info) &&
+                                    !name.contains("dav1") &&
+                                    !name.contains("av1") &&
+                                    (name.contains("dvhe") || name.contains("dvh1") || name.contains("hevc"))
+                            } ?: infos.find { info ->
+                                val name = info.name.lowercase()
+                                isHardwareDv(info) && !name.contains("dav1") && !name.contains("av1")
+                            } ?: infos.find(isHardwareDv)
+                        }
+                        else -> null
+                    }
+
+                    if (AppConfig.dvforce == "yes" || AppConfig.dvforce == "amlogic") {
+                        if (targetInfo != null) {
+                            infos.remove(targetInfo)
+                            infos.add(0, targetInfo)
+                            Log.i(TAG, "🎯 [DV-FORCE:${AppConfig.dvforce}] Prioritized ${targetInfo.name} for DV Profile 5/8")
+                        } else {
+                            val expected = if (AppConfig.dvforce == "amlogic") AMLOGIC_DV_DECODER else "hardware Dolby Vision decoder"
+                            Log.w(TAG, "⚠️ [DV-FORCE:${AppConfig.dvforce}] $expected not found in available codecs!")
+                        }
                     }
                 }
 
