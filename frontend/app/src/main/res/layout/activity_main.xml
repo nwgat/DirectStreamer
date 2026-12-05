@@ -66,6 +66,14 @@
                 android:backgroundTint="#007bff"
                 android:textColor="#FFFFFF"
                 android:layout_marginStart="16dp"/>
+            <Button
+                android:id="@+id/btn_update_apk"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Update APK"
+                android:backgroundTint="#28a745"
+                android:textColor="#FFFFFF"
+                android:layout_marginStart="16dp"/>
         </LinearLayout>
     </LinearLayout>
 

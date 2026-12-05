@@ -44,9 +44,10 @@ dependencies {
 	implementation("androidx.core:core-ktx:1.12.0")
 	implementation("androidx.appcompat:appcompat:1.6.1")
 	implementation("androidx.recyclerview:recyclerview:1.3.2")
-	val media3Version = "1.3.0"
+	val media3Version = "1.5.1"
 	implementation("androidx.media3:media3-exoplayer:$media3Version")
 	implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
+	implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
 	implementation("androidx.media3:media3-ui:$media3Version")
 	
 	implementation("com.squareup.okhttp3:okhttp:4.12.0")

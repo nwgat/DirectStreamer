@@ -1,0 +1,242 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"strings"
+	"time"
+
+	"directstreamer/internal/config"
+	"directstreamer/internal/logging"
+	"directstreamer/internal/media"
+	"directstreamer/internal/relay"
+	"directstreamer/internal/stream"
+	"directstreamer/web"
+)
+
+// Dependencies groups the services required by the HTTP server.
+type Dependencies struct {
+	ConfigStore   *config.Store
+	Scanner       *media.Scanner
+	Broadcaster   *logging.Broadcaster
+	Relay         *relay.Hub
+	MediaDir      string
+	AudioCacheDir string
+	PublicDir     string
+	HTTPClient    *http.Client
+	RestartADB    func()
+}
+
+// Server wires all HTTP endpoints for DirectStreamer.
+type Server struct {
+	deps          Dependencies
+	mux           *http.ServeMux
+	staticFS      fs.FS
+	streamHandler *stream.Handler
+	audioHandler  *stream.Handler
+}
+
+// New constructs a Server with all routes registered.
+func New(deps Dependencies) *Server {
+	if deps.HTTPClient == nil {
+		deps.HTTPClient = &http.Client{Timeout: 5 * time.Second}
+	}
+	if deps.RestartADB == nil {
+		deps.RestartADB = defaultRestartADB
+	}
+
+	s := &Server{
+		deps:          deps,
+		mux:           http.NewServeMux(),
+		staticFS:      web.StaticFS(),
+		streamHandler: stream.NewHandler(deps.MediaDir, deps.Scanner, deps.ConfigStore),
+	}
+	if deps.AudioCacheDir != "" {
+		s.audioHandler = stream.NewHandlerWithPrefix(deps.AudioCacheDir, "/audio-cache/", deps.Scanner, deps.ConfigStore)
+	}
+	s.registerRoutes()
+	return s
+}
+
+// Handler returns the root http.Handler for the server.
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("/", s.handleIndex)
+	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(s.staticFS))))
+	s.mux.HandleFunc("/api/logs", s.handleLogs)
+	s.mux.HandleFunc("/api/files", s.handleFiles)
+	s.mux.HandleFunc("/api/config", s.handleConfig)
+	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
+	if s.deps.Relay != nil {
+		s.mux.HandleFunc("/api/local-stream/ws", s.deps.Relay.HandleWS)
+		s.mux.HandleFunc("/api/local-stream/push/", s.deps.Relay.HandlePush)
+		s.mux.HandleFunc("/stream-local/", s.deps.Relay.HandleStream)
+	}
+	if s.audioHandler != nil {
+		s.mux.Handle("/audio-cache/", s.audioHandler)
+	}
+	s.mux.Handle("/stream/", s.streamHandler)
+	s.mux.Handle("/download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.deps.PublicDir))))
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.staticFS, "index.html")
+	if err != nil {
+		http.Error(w, "Dashboard unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	ch := make(chan string, 100)
+	s.deps.Broadcaster.Register(ch)
+	defer s.deps.Broadcaster.Unregister(ch)
+
+	fmt.Fprintf(w, "data: [DirectStreamer] Connected to server log stream...\n\n")
+	flusher.Flush()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case msg, open := <-ch:
+			if !open {
+				return
+			}
+			msg = strings.TrimSpace(msg)
+			for _, line := range strings.Split(msg, "\n") {
+				fmt.Fprintf(w, "data: %s\n", line)
+			}
+			fmt.Fprintf(w, "\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(s.deps.Scanner.CachedFilesJSON())
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Content-Type", "application/json")
+
+	switch r.Method {
+	case http.MethodOptions:
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodGet:
+		_ = json.NewEncoder(w).Encode(s.deps.ConfigStore.Get())
+	case http.MethodPost:
+		var newConfig config.AppConfig
+		if err := json.NewDecoder(r.Body).Decode(&newConfig); err != nil {
+			http.Error(w, "Bad JSON", http.StatusBadRequest)
+			return
+		}
+		if err := s.deps.ConfigStore.Update(newConfig); err != nil {
+			log.Printf("❌ Failed to save config: %v", err)
+			http.Error(w, "Failed to save config", http.StatusInternalServerError)
+			return
+		}
+
+		s.deps.Scanner.TriggerRebuild()
+		go s.deps.RestartADB()
+
+		if newConfig.TvIP != "" && newConfig.TvIP != "0.0.0.0" {
+			go s.pushConfigToTV(newConfig)
+		}
+
+		_, _ = w.Write([]byte(`{"status":"success"}`))
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) pushConfigToTV(cfg config.AppConfig) {
+	q := url.Values{}
+	q.Set("show_toasts", cfg.ShowToasts)
+	q.Set("fallback", cfg.Fallback)
+	q.Set("dvforce", cfg.Dvforce)
+	q.Set("tunneling", cfg.Tunneling)
+	q.Set("subtitles", cfg.Subtitles)
+
+	endpoint := fmt.Sprintf("http://%s:8080/config?%s", cfg.TvIP, q.Encode())
+	resp, err := s.deps.HTTPClient.Get(endpoint)
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+}
+
+func (s *Server) handlePlayOnTV(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	targetURL := r.URL.Query().Get("url")
+	if targetURL == "" {
+		http.Error(w, "Missing URL", http.StatusBadRequest)
+		return
+	}
+
+	tvIP := s.deps.ConfigStore.Get().TvIP
+	if tvIP == "" || tvIP == "0.0.0.0" {
+		http.Error(w, "TV_IP not configured in settings", http.StatusInternalServerError)
+		return
+	}
+
+	q := url.Values{}
+	q.Set("url", targetURL)
+	if sub := r.URL.Query().Get("sub"); sub != "" {
+		q.Set("sub", sub)
+	}
+	if hdr := r.URL.Query().Get("hdr"); hdr != "" {
+		q.Set("hdr", hdr)
+	}
+	if audio := r.URL.Query().Get("audio"); audio != "" {
+		q.Set("audio", audio)
+	}
+
+	tvEndpoint := fmt.Sprintf("http://%s:8080/play?%s", tvIP, q.Encode())
+	resp, err := s.deps.HTTPClient.Get(tvEndpoint)
+	if err != nil {
+		http.Error(w, "HTTP Error", http.StatusInternalServerError)
+		return
+	}
+	defer resp.Body.Close()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"success"}`))
+}
+
+func defaultRestartADB() {
+	log.Println("🔄 Settings saved. Restarting ADB Manager...")
+	_ = exec.Command("killall", "adb").Run()
+	_ = exec.Command("killall", "tail").Run()
+}

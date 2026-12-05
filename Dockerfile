@@ -37,8 +37,9 @@ RUN --mount=type=cache,target=/root/.ccache \
       --enable-protocol=file \
       --enable-filter=scale,aresample \
       --enable-demuxer=mp4,matroska,flac,ogg,dash \
-      --enable-muxer=mp4,matroska,flac,ogg,opus,dash \
-      --enable-encoder=aac,flac,opus,ac3,eac3,dca,truehd \
+      --enable-muxer=mp4,matroska,flac,ogg,opus,dash,null \
+      --enable-decoder=aac,ac3,eac3,dca,truehd,mlp,flac,opus,mp3,vorbis,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le \
+      --enable-encoder=aac,flac,opus,ac3,eac3,dca,truehd,pcm_s16le \
       --enable-parser=h264,hevc,aac,flac,opus,ac3,eac3,dca,truehd,av1 && \
     make clean && \
     make -j$(nproc) && \
@@ -47,11 +48,11 @@ RUN --mount=type=cache,target=/root/.ccache \
 # Stage 2: Build Go Backend
 FROM golang:1.23-alpine AS go-builder
 WORKDIR /build
-COPY backend/main.go .
-RUN go mod init directstreamer && \
-    go get github.com/gorilla/websocket && \
-    go get github.com/fsnotify/fsnotify && \
-    go build -ldflags="-s -w" -o server main.go
+COPY backend/go.mod ./
+RUN go mod download || true
+COPY backend/ .
+RUN go mod tidy && \
+    CGO_ENABLED=0 go build -ldflags="-s -w" -o server .
 
 # Stage 3: Build Android TV APK
 FROM ghcr.io/cirruslabs/android-sdk:36 AS android-builder
