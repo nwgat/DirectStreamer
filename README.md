@@ -4,97 +4,100 @@
 
 DirectStreamer is a high-performance, containerized streaming solution designed for Android TV, focusing on direct-play playback with enhanced HDR/Dolby Vision support and automated deployment.
 
-why you say? many of the current options have horrible HDR compatablity issues
+why you say? many of the current options have horrible HDR compatibility issues
 
 ## ✨ Key Features
 
-*   **Direct Play Architecture:** Minimalistic Player UI with backend serving media files directly to the client.
+*   **Direct Play Architecture:** Minimalistic Player UI with a modular Go backend serving media files directly to the client.
 
-*   **Miminalistic Interface**
+*   **Minimalistic Interface**
     *   Only show a list of files sorted by latest
     *   Simplified Player UI to be as light as possible
-    *   APK built on the fly and is about ~7MB in size
-    * Toast notification in the middle (can be turn off in webui settings for a distraction less movie watching experience)
+    *   APK built on the fly (~7MB) with an in-app **Update APK** button and WebUI download link
+    *   OSD text overlay in the player (can be turned off in WebUI settings for a distraction-free movie watching experience)
 
-*   **WebUI** for browsing, playback, settings, custom url playback
-    *   Web Interface at port 8282 with the ability to play files both in browser or on android tv
+*   **WebUI** for browsing, playback, settings, custom URL playback, and live logs
+    *   Web Interface at port `8282` with live file search/filtering and playback in browser or on Android TV
+    *   Drag-and-drop local video file or URL box in the **Play URL** tab with zero-disk WebSocket + HTTP range relay to stream local files directly to your TV
+    *   Live log viewer and runtime configuration editor (`ds-store/config.json`)
 
-*   **Enhanced HDR & Dolby Vision:** 
-    *   Detect DoVi/HDR10 in media files and automaticly select correct decoder (bypasses android/amlogic)
-    *   Disable Dovi 07.06 profiles and force them to HDR10 (fallback=yes)
+*   **Enhanced HDR & Dolby Vision:**
+    *   Detect DoVi/HDR10/HLG in media files and automatically select the correct decoder (bypasses Android/Amlogic quirks)
+    *   Disable DoVi 07.06 (Profile 7) and force fallback to HDR10 (`fallback=yes`)
+    *   Force Amlogic hardware decoder for DV Profile 5/8 (`dvforce=yes`)
+    *   Holds HDR/Dolby Vision window mode when paused (and across seeks/retries) instead of dropping back to SDR
 
-*   **Smart Playback:**
-    *   Throttled streaming to optimize network utilization.
-    *   Smart Seek functionality for smooth navigation. (left/right dpad to seek)
-    *   Real-time subtitle and audio track cycling. (up dpad to cycle audio track, down dpad to cycle subtitles)
+*   **Smart Playback & Audio:**
+    *   Throttled streaming and OkHttp-backed playback with optional hardware tunneled playback (`tunneling`) to prevent mid-movie audio cutout/desync
+    *   On-start FFmpeg audio transcoding (`enc_audio`) supporting `eac3`, `ac3`, `flac`, `aac`, and `opus` with configurable bitrate, bit depth, and channels, auto-loaded as an external audio track
+    *   Smart Seek functionality for smooth navigation (`Left`/`Right` D-pad to seek)
+    *   Real-time subtitle and audio track cycling with hold-to-cycle support (`Up` D-pad for subtitles, `Down` D-pad for audio)
 
-*   **Automated Deployment:** Seamless "One-Click" build and install process using Docker and ADB (Android Debug Bridge).
+*   **Automated Deployment:** Seamless "One-Click" build and install process using Docker and ADB (Android Debug Bridge), plus in-app APK updates from the backend.
 
 *   **Debug Monitoring:**
-    *   Automatic detection of HDR10, HLG, and various Dolby Vision profiles via `ffprobe` in docker logs
-    *   Built-in monitoring for LG OLED TVs to track HDMI input formats and signal changes in real-time in docker logs
-    *   Built-in monitoring for Logcat directly to your Docker logs
-    *   Persistent storage for TV/ADB authentication keys and configuration.
+    *   Automatic detection of HDR10, HLG, and Dolby Vision profiles via `ffprobe` in Docker logs
+    *   Built-in monitoring for LG OLED (WebOS) TVs to track HDMI input formats and signal changes in real-time in Docker logs
+    *   Built-in Logcat monitoring (app, media/codecs, HDMI, or full) directly to Docker logs
+    *   Persistent storage for TV/ADB authentication keys and configuration in `ds-store/`
 
 ## Notes
 * Very much a work in progress
 * Am not a coder, ive used Gemini AI but feel free to help improve it tho, there is a reason why ive released it under GPLv3
 
 ## Tested Hardware
-* * Mostly tested on my [Xiaomi TV Box S (3rd Gen) aka Twilight ]([url](https://www.androidtv-guide.com/streaming-gaming/xiaomi-tv-box-s-v3/))
-should hopefully work on other Amlogic devices. as its currently its hardcoded to amlogic decoders 
+* Mostly tested on my [Xiaomi TV Box S (3rd Gen) aka Twilight](https://www.androidtv-guide.com/streaming-gaming/xiaomi-tv-box-s-v3/)
+  Should hopefully work on other Amlogic devices, as it currently targets Amlogic decoders.
 
 ## 🚀 Getting Started
 
 on your android tv device
-1. Enable ADB or MiTV adb Debugging under Developer Options, it shows up after you press about 7 times on Android TV Build in About under Settings > System > then it should show up under Settings > System or Quick Settings Menu  
+1. Enable ADB or MiTV ADB Debugging under Developer Options (it shows up after you press about 7 times on Android TV Build in **Settings > System > About**, then under **Settings > System** or the Quick Settings menu)
 
 on your server
 * `apt-get install docker.io docker-compose-v2 nano` (Ubuntu)
 * `git clone https://github.com/nwgat/DirectStreamer && cd DirectStreamer`
-* `nano .env` (change BACKEND_IP to your server)
-* `nano ds-store/config.json` change to your IPs
+* `nano .env` (change `BACKEND_IP` and `MEDIA_VOLUME` to match your server)
+* `nano ds-store/config.json` (change `tv_ip` and `hdmi_check_ip` to your IPs)
 * `docker compose up -d`
-*  follow link to webui
+* Open the WebUI at `http://<BACKEND_IP>:8282`
 
 ## Todolist, Known Issues List
 
 All
 - [x] release the code
 - [x] hope stability works out with high bitrate files
-- [x] use config.json file
-
+- [x] use `config.json` file
 
 WebUI
-
 - [x] Web Interface has backend with playback/browse
-- [x] Web Interface has custom url option and a menu now
-- [x] Web settings, adb, logcat and hdmi log options in web interface
-- [x] Web interface has viewable logs now
-- [ ] Proper search in Web interface (ctrl + f) works for the time being
+- [x] Web Interface has custom URL option, drag-and-drop local file relay, and a menu
+- [x] Web settings, ADB, logcat, and HDMI log options in Web Interface
+- [x] Web Interface has viewable logs
+- [x] Proper search/filter in Web Interface
 - [ ] Ability to set subtitle brightness
 
 Backend
+- [x] Audio transcoding on the backend (FFmpeg on-start) to improve support on devices without certain codecs
+- [ ] Ability to tweak throttling buffer
+- [ ] Restart supervisor task instead of restarting container for ADB/logcat stuff
 
-- [ ] audio transcoding on the backend to improve support on devices without certain codecs
-- [ ] ability to tweak throttling buffer
-- [ ] restart supervisor task instead of restarting container for adb logcat stuff
-            
-Android TV App 
-
-- [x] OSD - seeking (0:23:41/1:30:34)
+Android TV App
+- [x] OSD - seeking (`0:23:41 / 1:30:34`)
 - [x] OSD - convert toast to text overlay instead
-- [x] External Audio and subtitle support (they need to be .srt .ass for subs, and .eac3 .ac3 .flac* for audio)
-- [ ] fix wierd issue with playback on tv from webserver listview
-- [ ] fix hdr detection to include full profile names (dv07.06 etc) in docker logs
+- [x] External Audio and subtitle support (`.srt`/`.ass` for subs, `.eac3`/`.ac3`/`.flac` for audio)
+- [x] Hold-to-cycle for subtitle and audio tracks
+- [x] In-app Update APK button
+- [x] Optional hardware tunneled playback for A/V sync
+- [x] Hold the HDR mode when paused / seeking
+- [ ] Fix weird issue with playback on TV from webserver listview
+- [ ] Fix HDR detection to include full profile names (`dv07.06` etc.) in Docker logs
 - [ ] Remember last position
-- [ ] OSD More Seeking options 5min/3min/30/15/10?
-- [ ] Optimize/Minimize the build and installer apk/aab
-- [ ] Improve Branding, icons, web interface colors/logo 
-- [ ] Hold the hdr mode when seeking
-      
+- [ ] OSD more seeking options (5min/3min/30s/15s/10s?)
+- [ ] Optimize/minimize the build and installer APK/AAB
+- [ ] Improve branding, icons, Web Interface colors/logo
 
-x = fixed (i hope)
+`x` = fixed (i hope)
 
 ## ❤ Made with these Projects
 Built with Alpine, Golang, Docker, ffmpeg, Android SDK, Gradle
