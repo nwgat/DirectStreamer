@@ -1,11 +1,23 @@
 #!/bin/sh
 
-TV_IP=$(jq -r '.tv_ip' /ds-data/config.json)
-ADB_INSTALL=$(jq -r '.adb_install' /ds-data/config.json)
-LOGCAT=$(jq -r '.logcat' /ds-data/config.json)
-LOGCAT_MEDIA=$(jq -r '.logcat_media' /ds-data/config.json)
-LOGCAT_HDMI=$(jq -r '.logcat_hdmi' /ds-data/config.json)
-LOGCAT_FULL=$(jq -r '.logcat_full' /ds-data/config.json)
+CONFIG_FILE="${CONFIG_PATH:-/ds-data/config.json}"
+PORT="${PORT:-8282}"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "ADB Manager: $CONFIG_FILE not found. Sleeping..."
+    exec tail -f /dev/null
+fi
+
+read_cfg() {
+    jq -r ".$1 // empty" "$CONFIG_FILE" 2>/dev/null
+}
+
+TV_IP=$(read_cfg tv_ip)
+ADB_INSTALL=$(read_cfg adb_install)
+LOGCAT=$(read_cfg logcat)
+LOGCAT_MEDIA=$(read_cfg logcat_media)
+LOGCAT_HDMI=$(read_cfg logcat_hdmi)
+LOGCAT_FULL=$(read_cfg logcat_full)
 
 if [ -z "$TV_IP" ] || [ "$TV_IP" = "0.0.0.0" ]; then
     echo "ADB Manager: No TV_IP configured. Sleeping..."
@@ -19,37 +31,38 @@ fi
 
 echo "================================================================"
 echo "⏳ Waiting for Backend Server to start..."
-while ! wget -q --spider http://127.0.0.1:8282/; do
+while ! wget -q --spider "http://127.0.0.1:${PORT}/"; do
     sleep 1
 done
 echo "✅ Backend Server is up and running!"
 echo "================================================================"
 
-echo "Connecting to TV at ${TV_IP}:5555..."
+TARGET="${TV_IP}:5555"
+echo "Connecting to TV at ${TARGET}..."
 sleep 1
-adb connect ${TV_IP}:5555
+adb connect "$TARGET"
 echo "----------------------------------------------------------------"
 echo "⏳ WAITING FOR AUTHORIZATION..."
 echo "👉 If this is your first time, PLEASE LOOK AT YOUR TV SCREEN AND SELECT 'ALWAYS ALLOW' 👈"
 echo "----------------------------------------------------------------"
-adb -s ${TV_IP}:5555 wait-for-device
+adb -s "$TARGET" wait-for-device
 echo "✅ Device authorized successfully!"
 
 if [ "$ADB_INSTALL" = "yes" ]; then
     echo "🗑️ Uninstalling existing app to prevent signature conflicts..."
-    adb -s ${TV_IP}:5555 uninstall ninja.nwgat.directstreamer || true
+    adb -s "$TARGET" uninstall ninja.nwgat.directstreamer || true
     echo "📦 Installing DirectStreamer APK on the TV..."
-    adb -s ${TV_IP}:5555 install -r -f -d /app/public/DirectStreamer.apk
+    adb -s "$TARGET" install -r -f -d /app/public/DirectStreamer.apk
     echo "🚀 Installation complete. Launching app on TV..."
-    adb -s ${TV_IP}:5555 shell am start -n ninja.nwgat.directstreamer/.MainActivity
+    adb -s "$TARGET" shell am start -n ninja.nwgat.directstreamer/.MainActivity
 fi
 
 if [ "$LOGCAT_FULL" = "yes" ]; then
     echo "📝 Full Logcat enabled. Streaming ALL device logs..."
-    adb -s ${TV_IP}:5555 logcat -c
-    exec adb -s ${TV_IP}:5555 logcat
+    adb -s "$TARGET" logcat -c
+    exec adb -s "$TARGET" logcat
 elif [ "$LOGCAT_HDMI" = "yes" ] || [ "$LOGCAT_MEDIA" = "yes" ] || [ "$LOGCAT" = "yes" ]; then
-    adb -s ${TV_IP}:5555 logcat -c
+    adb -s "$TARGET" logcat -c
     REGEX=""
     [ "$LOGCAT_HDMI" = "yes" ] && REGEX="hdmitx"
     if [ "$LOGCAT_MEDIA" = "yes" ]; then
@@ -59,7 +72,7 @@ elif [ "$LOGCAT_HDMI" = "yes" ] || [ "$LOGCAT_MEDIA" = "yes" ] || [ "$LOGCAT" = 
         [ -n "$REGEX" ] && REGEX="${REGEX}|tvstream|ExoPlayer|DirectStreamer|AndroidRuntime" || REGEX="tvstream|ExoPlayer|DirectStreamer|AndroidRuntime"
     fi
     echo "📝 Streaming filtered logs: $REGEX"
-    exec adb -s ${TV_IP}:5555 logcat | grep --line-buffered -iE "$REGEX"
+    exec adb -s "$TARGET" logcat | grep --line-buffered -iE "$REGEX"
 else
     echo "✅ ADB tasks complete. Sleeping..."
     exec tail -f /dev/null

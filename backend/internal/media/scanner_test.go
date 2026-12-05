@@ -1,0 +1,75 @@
+package media
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"directstreamer/internal/config"
+)
+
+func TestClassifyProbeOutput(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"DV Profile 7", "side_data_type=DOVI configuration record\ndv_profile=7\n", "◗◖ Dolby Vision Profile 7"},
+		{"DV Profile 8", "codec_tag_string=dvh1\nprofile=8\n", "◗◖ Dolby Vision Profile 8"},
+		{"HDR10", "color_transfer=smpte2084\ncolor_primaries=bt2020\n", "HDR10 / HLG"},
+		{"SDR", "color_transfer=bt709\n", "SDR"},
+	}
+	for _, tc := range cases {
+		if got := ClassifyProbeOutput(tc.raw); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestScannerSidecarsAndHiddenFolders(t *testing.T) {
+	mediaDir := t.TempDir()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	store := config.NewStore(cfgPath)
+	cfg := store.Get()
+	cfg.HideFolders = "Extras, Sample"
+	if err := store.Update(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	mustWrite := func(rel string) {
+		full := filepath.Join(mediaDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("test"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mustWrite("Movies/Test's Movie.mkv")
+	mustWrite("Movies/Test's Movie.srt")
+	mustWrite("Movies/Test's Movie.eac3.mka")
+	mustWrite("Extras/Bonus.mkv")
+
+	scanner := NewScanner(mediaDir, "10.0.0.1", "8282", store)
+	scanner.SetProbeFunc(func(string) string { return "HDR10 / HLG" })
+	scanner.BuildFileList()
+
+	var items []FileItem
+	if err := json.Unmarshal(scanner.CachedFilesJSON(), &items); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 visible file, got %d: %+v", len(items), items)
+	}
+	if items[0].Name != "Test's Movie.mkv" {
+		t.Fatalf("unexpected name: %q", items[0].Name)
+	}
+	if items[0].SubtitleURL == "" || items[0].AudioURL == "" {
+		t.Fatalf("expected sidecar URLs to be populated: %+v", items[0])
+	}
+	if !IsSidecarFile("foo.eac3.mka") || !IsSidecarFile("bar.srt") || IsSidecarFile("movie.mkv") {
+		t.Fatalf("IsSidecarFile returned unexpected result")
+	}
+}

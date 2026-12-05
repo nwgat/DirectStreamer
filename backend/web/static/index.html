@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DirectStreamer Web Dashboard</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav class="nav-menu">
+        <a href="#files" data-tab="file-list-section" class="nav-link active">filelist</a> <span>|</span>
+        <a href="#play-url" data-tab="play-url-section" class="nav-link">play url</a> <span>|</span>
+        <a href="#settings" data-tab="settings-section" class="nav-link">settings</a> <span>|</span>
+        <a href="#logs" data-tab="logs-section" class="nav-link">logs</a> <span>|</span>
+        <a href="/download/DirectStreamer.apk">apk</a>
+    </nav>
+
+    <section id="file-list-section" class="content-section">
+        <div class="search-bar">
+            <input type="search" id="file-search" placeholder="Filter media files..." autocomplete="off">
+        </div>
+        <div id="file-list">Loading files...</div>
+    </section>
+
+    <section id="play-url-section" class="content-section">
+        <div id="drop-zone" tabindex="0" role="button" aria-label="Drop a video file or link here, or click to browse">
+            <div id="drop-title" class="drop-title">Drop a video file or link here</div>
+            <div id="drop-hint" class="drop-hint">or click to browse &middot; play in browser or stream directly to TV (keep this tab open)</div>
+            <input type="file" id="drop-file-input" accept="video/*,.mkv,.mp4,.webm" hidden>
+        </div>
+        <div class="drop-divider">or paste a URL</div>
+        <input type="text" id="play-url-input" placeholder="Enter custom video URL (e.g., http://...)">
+        <div class="play-url-actions">
+            <button id="btn-play-url-browser" class="btn-browser" type="button">▶ Browser</button>
+            <button id="btn-play-url-tv" class="btn-tv" type="button">📺 TV</button>
+        </div>
+    </section>
+
+    <section id="settings-section" class="content-section">
+        <form id="config-form">
+            <div class="form-group">
+                <label for="cfg-tv-ip">TV IP Address</label>
+                <input type="text" id="cfg-tv-ip">
+            </div>
+            <div class="form-group">
+                <label for="cfg-hide-folders">Hide Folders (Comma-separated, e.g. Extras, Sample)</label>
+                <input type="text" id="cfg-hide-folders" placeholder="Extras, Sample, Featurettes">
+            </div>
+            <div class="form-group">
+                <label for="cfg-adb-install">ADB Auto-Install on Start</label>
+                <select id="cfg-adb-install"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-logcat">Logcat (App Only)</label>
+                <select id="cfg-logcat"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-logcat-media">Logcat (Media/Codecs)</label>
+                <select id="cfg-logcat-media"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-logcat-hdmi">Logcat (HDMI Logs)</label>
+                <select id="cfg-logcat-hdmi"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-show-toasts">Show OSD Toasts in TV App</label>
+                <select id="cfg-show-toasts"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-fallback">Enable HDR10 Fallback for Dolby Vision dv7.06</label>
+                <select id="cfg-fallback"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-dvforce">Force Amlogic Hardware Decoder (DV Profile 5/8)</label>
+                <select id="cfg-dvforce"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-tunneling">Enable Hardware Tunneled Playback (A/V Sync)</label>
+                <select id="cfg-tunneling"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-subtitles">Subtitles Default</label>
+                <select id="cfg-subtitles"><option value="always">always</option><option value="off">off</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-hdmi-check">Enable LG WebOS HDMI Check</label>
+                <select id="cfg-hdmi-check"><option value="yes">yes</option><option value="no">no</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-hdmi-check-ip">LG WebOS TV IP (HDMI Check)</label>
+                <input type="text" id="cfg-hdmi-check-ip">
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio">Transcode Audio on Start (FFmpeg)</label>
+                <select id="cfg-enc-audio"><option value="no">no</option><option value="yes">yes</option></select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-codec">Audio Codec</label>
+                <select id="cfg-enc-audio-codec">
+                    <option value="eac3">eac3</option>
+                    <option value="ac3">ac3</option>
+                    <option value="flac">flac</option>
+                    <option value="aac">aac</option>
+                    <option value="opus">opus</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-bitrate">Audio Bitrate (e.g. 640k, 448k)</label>
+                <input type="text" id="cfg-enc-audio-bitrate" placeholder="640k">
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-bitdepth">Audio Bit Depth (for FLAC: 16, 24, 32)</label>
+                <select id="cfg-enc-audio-bitdepth">
+                    <option value="16">16</option>
+                    <option value="24">24</option>
+                    <option value="32">32</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-ch">Audio Channels (e.g. 2, 6, 8, auto)</label>
+                <input type="text" id="cfg-enc-audio-ch" placeholder="6">
+            </div>
+            <div class="form-actions">
+                <button class="btn-tv" type="submit">Save Configuration</button>
+            </div>
+        </form>
+    </section>
+
+    <section id="logs-section" class="content-section">
+        <div id="log-console"></div>
+    </section>
+
+    <div id="player-modal">
+        <video id="video-player" controls></video>
+        <button id="close-modal" type="button">Close Player</button>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
