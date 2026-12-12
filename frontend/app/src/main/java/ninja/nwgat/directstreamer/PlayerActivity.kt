@@ -21,8 +21,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -161,9 +163,42 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun isHdrTypeString(type: String): Boolean {
+    private fun isDolbyVisionTypeString(type: String): Boolean {
         val lower = type.lowercase()
-        return lower.contains("hdr") || lower.contains("dolby") || lower.contains("dovi") || lower.contains("hlg")
+        return lower.contains("dolby") || lower.contains("dovi")
+    }
+
+    private fun isProfile7TypeString(type: String): Boolean {
+        return type.contains("Profile 7", ignoreCase = true)
+    }
+
+    private fun isDolbyVisionFormat(format: Format): Boolean {
+        val codecs = format.codecs?.lowercase() ?: ""
+        return format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+            codecs.startsWith("dvhe") ||
+            codecs.startsWith("dvh1") ||
+            codecs.startsWith("dvav") ||
+            codecs.startsWith("dav1")
+    }
+
+    private fun isProfile7Format(format: Format): Boolean {
+        val codecs = format.codecs?.lowercase() ?: ""
+        return codecs.contains("dvhe.07") || codecs.contains("dvh1.07")
+    }
+
+    /**
+     * ActivityInfo.COLOR_MODE_HDR requests an HDR10/extended-sRGB UI window surface.
+     * Android has no Dolby Vision window color mode, so enabling COLOR_MODE_HDR during
+     * native Dolby Vision playback conflicts with the hardware DV video plane / HDMI
+     * signaling and produces dull or incorrect colors. Keep DEFAULT for active DV and
+     * only enable COLOR_MODE_HDR for HDR10/HLG (including DV Profile 7 HDR10 fallback).
+     */
+    private fun shouldUseWindowHdrMode(type: String): Boolean {
+        if (isDolbyVisionTypeString(type)) {
+            return AppConfig.fallback && isProfile7TypeString(type)
+        }
+        val lower = type.lowercase()
+        return lower.contains("hdr") || lower.contains("hlg")
     }
 
     private fun updateWindowHdrMode(enableHdr: Boolean) {
@@ -189,7 +224,7 @@ class PlayerActivity : AppCompatActivity() {
         subtitleUrl = intent.getStringExtra(EXTRA_SUBTITLE_URL)
         audioUrl = intent.getStringExtra(EXTRA_AUDIO_URL)
         hdrType = intent.getStringExtra(EXTRA_HDR_TYPE) ?: ""
-        updateWindowHdrMode(isHdrTypeString(hdrType))
+        updateWindowHdrMode(shouldUseWindowHdrMode(hdrType))
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -205,9 +240,9 @@ class PlayerActivity : AppCompatActivity() {
             subtitleUrl = newSub
             audioUrl = newAudio
             hdrType = newHdr
-            val keepHdr = isHdrTypeString(newHdr)
-            releasePlayer(resetHdrMode = !keepHdr)
-            updateWindowHdrMode(keepHdr)
+            val useWindowHdr = shouldUseWindowHdrMode(newHdr)
+            releasePlayer(resetHdrMode = !useWindowHdr)
+            updateWindowHdrMode(useWindowHdr)
             playbackHandler.postDelayed(
                 { initializePlayer(newUrl, newSub, newAudio, 0L) },
                 DECODER_FLUSH_STARTUP_DELAY_MS
@@ -277,30 +312,57 @@ class PlayerActivity : AppCompatActivity() {
         exoPlayer.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
         playerView.player = exoPlayer
 
+        exoPlayer.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                android.util.Log.i("DirectStreamer", "Video decoder initialized: $decoderName")
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?
+            ) {
+                android.util.Log.i(
+                    "DirectStreamer",
+                    "Video format: mime=${format.sampleMimeType} codecs=${format.codecs} " +
+                        "size=${format.width}x${format.height} color=${format.colorInfo}"
+                )
+            }
+        })
+
         exoPlayer.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
-                var hasHdrVideo = isHdrTypeString(hdrType)
-                if (!hasHdrVideo) {
-                    for (group in tracks.groups) {
-                        if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
-                            for (i in 0 until group.length) {
-                                if (group.isTrackSelected(i)) {
-                                    val format = group.getTrackFormat(i)
-                                    val colorTransfer = format.colorInfo?.colorTransfer ?: Format.NO_VALUE
-                                    if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
-                                        colorTransfer == C.COLOR_TRANSFER_ST2084 ||
-                                        colorTransfer == C.COLOR_TRANSFER_HLG
-                                    ) {
-                                        hasHdrVideo = true
-                                        break
-                                    }
-                                }
+                var selectedVideoFormat: Format? = null
+                for (group in tracks.groups) {
+                    if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+                        for (i in 0 until group.length) {
+                            if (group.isTrackSelected(i)) {
+                                selectedVideoFormat = group.getTrackFormat(i)
+                                break
                             }
                         }
-                        if (hasHdrVideo) break
                     }
+                    if (selectedVideoFormat != null) break
                 }
-                updateWindowHdrMode(hasHdrVideo)
+
+                val useWindowHdr = if (selectedVideoFormat != null) {
+                    if (isDolbyVisionFormat(selectedVideoFormat)) {
+                        AppConfig.fallback && (isProfile7Format(selectedVideoFormat) || isProfile7TypeString(hdrType))
+                    } else {
+                        val colorTransfer = selectedVideoFormat.colorInfo?.colorTransfer ?: Format.NO_VALUE
+                        val isNonDvHdr = colorTransfer == C.COLOR_TRANSFER_ST2084 ||
+                            colorTransfer == C.COLOR_TRANSFER_HLG
+                        isNonDvHdr || shouldUseWindowHdrMode(hdrType)
+                    }
+                } else {
+                    shouldUseWindowHdrMode(hdrType)
+                }
+                updateWindowHdrMode(useWindowHdr)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
