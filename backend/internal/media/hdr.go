@@ -23,15 +23,24 @@ func ClassifyProbeOutput(raw string) string {
 
 	if strings.Contains(probeOutput, "dovi") ||
 		strings.Contains(probeOutput, "dv_version") ||
+		strings.Contains(probeOutput, "dvhe") ||
 		strings.Contains(probeOutput, "dvh1") ||
 		strings.Contains(probeOutput, "dvc1") {
 		profileVersion := ""
-		for _, p := range []string{"5", "7", "8", "4", "9"} {
-			if strings.Contains(probeOutput, "dv_profile="+p) ||
-				strings.Contains(probeOutput, "profile: "+p) ||
-				strings.Contains(probeOutput, "profile="+p) {
+		profiles := []string{"5", "7", "8", "4", "9"}
+		for _, p := range profiles {
+			if strings.Contains(probeOutput, "dv_profile="+p) {
 				profileVersion = " Profile " + p
 				break
+			}
+		}
+		if profileVersion == "" {
+			for _, p := range profiles {
+				if strings.Contains(probeOutput, "profile: "+p) ||
+					strings.Contains(probeOutput, "profile="+p) {
+					profileVersion = " Profile " + p
+					break
+				}
 			}
 		}
 		return "◗◖ Dolby Vision" + profileVersion

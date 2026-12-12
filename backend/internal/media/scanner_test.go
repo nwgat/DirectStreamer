@@ -17,6 +17,8 @@ func TestClassifyProbeOutput(t *testing.T) {
 	}{
 		{"DV Profile 7", "side_data_type=DOVI configuration record\ndv_profile=7\n", "◗◖ Dolby Vision Profile 7"},
 		{"DV Profile 8", "codec_tag_string=dvh1\nprofile=8\n", "◗◖ Dolby Vision Profile 8"},
+		{"DV Profile 5 via dvhe", "codec_tag_string=dvhe\ndv_profile=5\n", "◗◖ Dolby Vision Profile 5"},
+		{"DV dv_profile precedence", "TAG:note=profile=7\nside_data_type=DOVI configuration record\ndv_profile=8\n", "◗◖ Dolby Vision Profile 8"},
 		{"HDR10", "color_transfer=smpte2084\ncolor_primaries=bt2020\n", "HDR10 / HLG"},
 		{"SDR", "color_transfer=bt709\n", "SDR"},
 	}
