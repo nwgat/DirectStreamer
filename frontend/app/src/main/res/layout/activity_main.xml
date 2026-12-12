@@ -35,7 +35,41 @@
             android:text="A lightweight direct-play client for Android TV."
             android:textSize="14sp"
             android:textColor="#AAAAAA"
-            android:layout_marginBottom="16dp"/>
+            android:layout_marginBottom="12dp"/>
+
+        <LinearLayout
+            android:id="@+id/dv_status_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="4dp">
+
+            <ImageView
+                android:id="@+id/dv_status_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_dv_status"
+                android:contentDescription="Dolby Vision mode status"
+                android:layout_marginEnd="8dp" />
+
+            <TextView
+                android:id="@+id/dv_status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Dolby Vision: Checking mode..."
+                android:textSize="14sp"
+                android:textColor="#DDDDDD" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/dv_recommendation_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Recommended TV picture mode: DV Cinema Home Bright"
+            android:textSize="13sp"
+            android:textColor="#999999"
+            android:layout_marginBottom="16dp" />
 
         <LinearLayout
             android:layout_width="match_parent"
