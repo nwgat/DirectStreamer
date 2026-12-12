@@ -15,6 +15,9 @@
 		android:supportsRtl="true"
 		android:theme="@style/AppTheme"
 		android:usesCleartextTraffic="true">
+		<uses-library
+			android:name="droidlogic.software.core"
+			android:required="false" />
 		
 		<activity
 			android:name=".MainActivity"
