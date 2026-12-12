@@ -61,9 +61,16 @@ WORKDIR /android
 ARG BACKEND_IP
 ARG BACKEND_PORT
 ARG RELEASE=yes
+ARG KEYSTORE_PASSWORD
+ARG KEY_ALIAS
+ARG KEY_PASSWORD
 ENV BACKEND_IP=${BACKEND_IP}
 ENV BACKEND_PORT=${BACKEND_PORT}
 ENV RELEASE=${RELEASE}
+ENV KEYSTORE_FILE=/tmp/signing/signing.keystore
+ENV KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}
+ENV KEY_ALIAS=${KEY_ALIAS}
+ENV KEY_PASSWORD=${KEY_PASSWORD}
 
 RUN apt-get update && apt-get install -y wget unzip && rm -rf /var/lib/apt/lists/*
 RUN wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip && \
@@ -73,6 +80,8 @@ ENV PATH=${PATH}:/opt/gradle-8.5/bin
 COPY frontend/ .
 RUN chmod +x build.sh
 RUN yes | sdkmanager --licenses > /dev/null
+# Include per-host signing keystore if present (LICENSE guarantees COPY succeeds when absent)
+COPY LICENSE ds-store/signing.keystor[e] /tmp/signing/
 RUN ./build.sh
 
 # Stage 4: Runtime Environment

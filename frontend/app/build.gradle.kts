@@ -23,13 +23,33 @@ android {
 		buildConfigField("String", "BACKEND_URL", "\"http://${backendIp}:${backendPort}\"")
 	}
 
+	signingConfigs {
+		val keystorePath = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
+			?: "../../ds-store/signing.keystore"
+		val keystoreFile = file(keystorePath)
+		if (keystoreFile.exists()) {
+			create("persistent") {
+				storeFile = keystoreFile
+				storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "directstreamer"
+				keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "directstreamer"
+				keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: storePassword
+			}
+		}
+	}
+
 	buildTypes {
+		val activeSigningConfig = signingConfigs.findByName("persistent")
+			?: signingConfigs.getByName("debug")
+
+		debug {
+			signingConfig = activeSigningConfig
+		}
 		release {
 			isMinifyEnabled = true
 			isShrinkResources = true
 
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+			signingConfig = activeSigningConfig
 		}
 	}
 	compileOptions {

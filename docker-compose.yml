@@ -8,6 +8,9 @@ services:
         - BACKEND_IP=${BACKEND_IP}
         - BACKEND_PORT=${BACKEND_PORT}
         - RELEASE=${RELEASE}
+        - KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}
+        - KEY_ALIAS=${KEY_ALIAS:-}
+        - KEY_PASSWORD=${KEY_PASSWORD:-}
     container_name: direct-streamer
     cap_add:
       - SYS_NICE

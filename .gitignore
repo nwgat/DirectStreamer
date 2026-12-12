@@ -1,0 +1,14 @@
+# Private Android signing keystores (keep per-host, never commit)
+*.keystore
+*.jks
+ds-store/signing.keystore
+
+# Runtime ADB & WebOS pairing keys
+ds-store/adbkey
+ds-store/adbkey.pub
+ds-store/*.key
+
+# Local Gradle build outputs
+frontend/.gradle/
+frontend/build/
+frontend/app/build/
