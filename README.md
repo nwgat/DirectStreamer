@@ -57,9 +57,8 @@ on your android tv device
 on your server
 * `apt-get install docker.io docker-compose-v2 nano` (Ubuntu)
 * `git clone https://github.com/nwgat/DirectStreamer && cd DirectStreamer`
-* `nano .env` (change `BACKEND_IP` and `MEDIA_VOLUME` to match your server)
-* `nano ds-store/config.json` (change `tv_ip` and `hdmi_check_ip` to your IPs)
-* `docker compose up -d`
+* `./setup.sh` (reads `.env` or creates it if missing, then runs `docker compose up -d`; use `./setup.sh --reconfigure` to edit `.env`)
+* Optional: `nano ds-store/config.json` (change `tv_ip` and `hdmi_check_ip` to your IPs, or configure them in the WebUI)
 * Open the WebUI at `http://<BACKEND_IP>:8282`
 
 ## Todolist, Known Issues List
