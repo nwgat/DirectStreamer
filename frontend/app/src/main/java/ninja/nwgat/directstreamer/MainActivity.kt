@@ -2,12 +2,17 @@ package ninja.nwgat.directstreamer
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -19,20 +24,28 @@ import ninja.nwgat.directstreamer.model.FileItem
 import ninja.nwgat.directstreamer.network.ApkUpdater
 import ninja.nwgat.directstreamer.network.BackendClient
 import ninja.nwgat.directstreamer.network.TvWebServer
+import ninja.nwgat.directstreamer.player.DolbyVisionModeDetector
+import ninja.nwgat.directstreamer.player.DolbyVisionProcessingMode
 import ninja.nwgat.directstreamer.ui.FileAdapter
-import android.widget.Toast
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "app_prefs"
         private const val KEY_BACKEND_URL = "backend_url"
+        private const val COLOR_DV_OK = "#2ECC71"
+        private const val COLOR_DV_WARN = "#F59E0B"
+        private const val COLOR_DV_OFF = "#EF4444"
+        private const val COLOR_DV_UNKNOWN = "#888888"
     }
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var headerLayout: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var updateButton: Button
+    private lateinit var dvStatusIcon: ImageView
+    private lateinit var dvStatusText: TextView
+    private lateinit var dvRecommendationText: TextView
     private var isUpdating = false
 
     private val backendClient = BackendClient()
@@ -48,6 +61,9 @@ class MainActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         headerLayout = findViewById(R.id.header_layout)
         urlInput = findViewById(R.id.input_backend_url)
+        dvStatusIcon = findViewById(R.id.dv_status_icon)
+        dvStatusText = findViewById(R.id.dv_status_text)
+        dvRecommendationText = findViewById(R.id.dv_recommendation_text)
 
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
@@ -69,7 +85,13 @@ class MainActivity : AppCompatActivity() {
             startApkUpdate(urlInput.text.toString().trim().trimEnd('/'))
         }
 
+        refreshDolbyVisionStatus()
         fetchConfigAndFiles(currentUrl)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshDolbyVisionStatus()
     }
 
     private fun startApkUpdate(baseUrl: String) {
@@ -129,6 +151,7 @@ class MainActivity : AppCompatActivity() {
                         val position = focusedChild?.let { recyclerView.getChildAdapterPosition(it) } ?: -1
                         if ((position == 0 || adapter.itemCount == 0) && headerLayout.visibility == View.GONE) {
                             headerLayout.visibility = View.VISIBLE
+                            refreshDolbyVisionStatus()
                             urlInput.requestFocus()
                             return true
                         }
@@ -150,6 +173,44 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun refreshDolbyVisionStatus() {
+        lifecycleScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                DolbyVisionModeDetector.detect(applicationContext)
+            }
+            val (tintHex, label, recommendation) = when (status.mode) {
+                DolbyVisionProcessingMode.SINK_LED -> Triple(
+                    COLOR_DV_OK,
+                    "Dolby Vision: Sink-led (TV-led)",
+                    "Recommended TV picture mode: DV Cinema Home Bright"
+                )
+                DolbyVisionProcessingMode.SOURCE_LED -> Triple(
+                    COLOR_DV_WARN,
+                    "Dolby Vision: Source-led (LLDV) — switch to Sink-led in Display settings",
+                    "Recommended: Sink-led DV + TV picture mode DV Cinema Home Bright"
+                )
+                DolbyVisionProcessingMode.DISABLED -> Triple(
+                    COLOR_DV_OFF,
+                    "Dolby Vision: Disabled — enable Sink-led in Display settings",
+                    "Recommended: Sink-led DV + TV picture mode DV Cinema Home Bright"
+                )
+                DolbyVisionProcessingMode.UNSUPPORTED -> Triple(
+                    COLOR_DV_UNKNOWN,
+                    "Dolby Vision: Not supported by display",
+                    "Recommended for DV TVs: Sink-led DV + TV picture mode DV Cinema Home Bright"
+                )
+                DolbyVisionProcessingMode.UNKNOWN -> Triple(
+                    COLOR_DV_UNKNOWN,
+                    "Dolby Vision: Mode unreadable — verify Sink-led in Display settings",
+                    "Recommended TV picture mode: DV Cinema Home Bright"
+                )
+            }
+            dvStatusIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(tintHex))
+            dvStatusText.text = label
+            dvRecommendationText.text = recommendation
+        }
     }
 
     private fun fetchConfigAndFiles(baseUrl: String) {
