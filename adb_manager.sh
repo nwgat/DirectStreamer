@@ -49,10 +49,12 @@ adb -s "$TARGET" wait-for-device
 echo "✅ Device authorized successfully!"
 
 if [ "$ADB_INSTALL" = "yes" ]; then
-    echo "🗑️ Uninstalling existing app to prevent signature conflicts..."
-    adb -s "$TARGET" uninstall ninja.nwgat.directstreamer || true
     echo "📦 Installing DirectStreamer APK on the TV..."
-    adb -s "$TARGET" install -r -f -d /app/public/DirectStreamer.apk
+    if ! adb -s "$TARGET" install -r -f -d /app/public/DirectStreamer.apk; then
+        echo "🗑️ Install failed (likely signature change); uninstalling existing app and retrying..."
+        adb -s "$TARGET" uninstall ninja.nwgat.directstreamer || true
+        adb -s "$TARGET" install -r -f -d /app/public/DirectStreamer.apk
+    fi
     echo "🚀 Installation complete. Launching app on TV..."
     adb -s "$TARGET" shell am start -n ninja.nwgat.directstreamer/.MainActivity
 fi

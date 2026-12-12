@@ -89,6 +89,9 @@ HOST_PORT=""
 RELEASE=""
 MEDIA_VOLUME=""
 TZ=""
+KEYSTORE_PASSWORD=""
+KEY_ALIAS=""
+KEY_PASSWORD=""
 
 load_env() {
     local file="$1"
@@ -113,12 +116,15 @@ load_env() {
             val="${BASH_REMATCH[1]}"
         fi
         case "$key" in
-            BACKEND_IP)   BACKEND_IP="$val" ;;
-            BACKEND_PORT) BACKEND_PORT="$val" ;;
-            HOST_PORT)    HOST_PORT="$val" ;;
-            RELEASE)      RELEASE="$val" ;;
-            MEDIA_VOLUME) MEDIA_VOLUME="$val" ;;
-            TZ)           TZ="$val" ;;
+            BACKEND_IP)        BACKEND_IP="$val" ;;
+            BACKEND_PORT)      BACKEND_PORT="$val" ;;
+            HOST_PORT)         HOST_PORT="$val" ;;
+            RELEASE)           RELEASE="$val" ;;
+            MEDIA_VOLUME)      MEDIA_VOLUME="$val" ;;
+            TZ)                TZ="$val" ;;
+            KEYSTORE_PASSWORD) KEYSTORE_PASSWORD="$val" ;;
+            KEY_ALIAS)         KEY_ALIAS="$val" ;;
+            KEY_PASSWORD)      KEY_PASSWORD="$val" ;;
         esac
     done < "$file"
 }
@@ -133,6 +139,9 @@ RELEASE=${RELEASE}
 MEDIA_VOLUME=${MEDIA_VOLUME}
 TZ=${TZ}
 EOF
+    [ -n "$KEYSTORE_PASSWORD" ] && echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}" >> "$file"
+    [ -n "$KEY_ALIAS" ] && echo "KEY_ALIAS=${KEY_ALIAS}" >> "$file"
+    [ -n "$KEY_PASSWORD" ] && echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$file"
     echo "✅ Saved configuration to $file"
 }
 
@@ -311,6 +320,11 @@ elif command -v docker-compose >/dev/null 2>&1; then
 else
     echo "❌ Error: Docker Compose is not installed. Install docker-compose-v2 (e.g. sudo apt-get install docker-compose-v2)." >&2
     exit 1
+fi
+
+if [ ! -f "$SCRIPT_DIR/ds-store/signing.keystore" ] && [ -x "$SCRIPT_DIR/gen-keystore.sh" ]; then
+    "$SCRIPT_DIR/gen-keystore.sh"
+    echo ""
 fi
 
 echo "🚀 Starting DirectStreamer with: ${COMPOSE_CMD[*]} up -d"
