@@ -6,5 +6,6 @@ data class FileItem(
     val type: String,
     val hdrType: String,
     val subtitleUrl: String? = null,
-    val audioUrl: String? = null
+    val audioUrl: String? = null,
+    val posterUrl: String? = null
 )

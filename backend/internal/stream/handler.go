@@ -80,8 +80,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rangeHeader := r.Header.Get("Range")
-	if rangeHeader == "" || strings.HasPrefix(rangeHeader, "bytes=0-") {
+	if !media.IsPosterFile(reqPath) && (rangeHeader == "" || strings.HasPrefix(rangeHeader, "bytes=0-")) {
 		h.logPlaybackStart(reqPath, r.RemoteAddr)
+	}
+	if media.IsPosterFile(reqPath) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
 	}
 
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -169,6 +172,10 @@ func ContentTypeForPath(path string) string {
 		return "audio/x-matroska"
 	case strings.HasSuffix(lower, ".m4a"):
 		return "audio/mp4"
+	case strings.HasSuffix(lower, ".jpeg"), strings.HasSuffix(lower, ".jpg"):
+		return "image/jpeg"
+	case strings.HasSuffix(lower, ".png"):
+		return "image/png"
 	case strings.HasSuffix(lower, ".mp4"):
 		return "video/mp4"
 	default:

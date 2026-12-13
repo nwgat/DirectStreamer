@@ -1,0 +1,110 @@
+package ninja.nwgat.directstreamer.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import android.util.LruCache
+import android.view.View
+import android.widget.ImageView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+object PosterLoader {
+    private const val TAG = "PosterLoader"
+    private const val MAX_DECODE_WIDTH = 600
+    private const val MAX_DECODE_HEIGHT = 900
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private val cache: LruCache<String, Bitmap> = run {
+        val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
+        val cacheKb = (maxKb / 8).coerceIn(4 * 1024, 32 * 1024)
+        object : LruCache<String, Bitmap>(cacheKb) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+        }
+    }
+
+    fun load(url: String?, imageView: ImageView, fallbackView: View) {
+        imageView.tag = url
+        if (url.isNullOrEmpty()) {
+            imageView.setImageDrawable(null)
+            imageView.visibility = View.INVISIBLE
+            fallbackView.visibility = View.VISIBLE
+            return
+        }
+
+        cache.get(url)?.let { cached ->
+            imageView.setImageBitmap(cached)
+            imageView.visibility = View.VISIBLE
+            fallbackView.visibility = View.GONE
+            return
+        }
+
+        imageView.setImageDrawable(null)
+        imageView.visibility = View.INVISIBLE
+        fallbackView.visibility = View.VISIBLE
+
+        scope.launch {
+            val bitmap = fetchAndDecode(url)
+            if (bitmap != null) {
+                cache.put(url, bitmap)
+            }
+            withContext(Dispatchers.Main) {
+                if (imageView.tag != url) return@withContext
+                if (bitmap != null) {
+                    imageView.setImageBitmap(bitmap)
+                    imageView.visibility = View.VISIBLE
+                    fallbackView.visibility = View.GONE
+                } else {
+                    imageView.setImageDrawable(null)
+                    imageView.visibility = View.INVISIBLE
+                    fallbackView.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun fetchAndDecode(url: String): Bitmap? {
+        return try {
+            val req = Request.Builder().url(url).build()
+            httpClient.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val bytes = response.body?.bytes() ?: return null
+                decodeSampledBitmap(bytes, MAX_DECODE_WIDTH, MAX_DECODE_HEIGHT)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load poster $url", e)
+            null
+        }
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (bounds.outHeight / (sampleSize * 2) >= reqHeight &&
+            bounds.outWidth / (sampleSize * 2) >= reqWidth
+        ) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+    }
+}

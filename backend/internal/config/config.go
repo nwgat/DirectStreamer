@@ -10,17 +10,17 @@ import (
 
 // AppConfig holds all persistent runtime settings for DirectStreamer.
 type AppConfig struct {
-	TvIP        string `json:"tv_ip"`
-	AdbInstall  string `json:"adb_install"`
-	Logcat      string `json:"logcat"`
-	LogcatMedia string `json:"logcat_media"`
-	LogcatHdmi  string `json:"logcat_hdmi"`
-	LogcatFull  string `json:"logcat_full"`
-	ShowToasts  string `json:"show_toasts"`
-	Fallback    string `json:"fallback"`
-	Dvforce     string `json:"dvforce"`
-	Tunneling   string `json:"tunneling"`
-	Subtitles   string `json:"subtitles"`
+	TvIP             string `json:"tv_ip"`
+	AdbInstall       string `json:"adb_install"`
+	Logcat           string `json:"logcat"`
+	LogcatMedia      string `json:"logcat_media"`
+	LogcatHdmi       string `json:"logcat_hdmi"`
+	LogcatFull       string `json:"logcat_full"`
+	ShowToasts       string `json:"show_toasts"`
+	Fallback         string `json:"fallback"`
+	Dvforce          string `json:"dvforce"`
+	Tunneling        string `json:"tunneling"`
+	Subtitles        string `json:"subtitles"`
 	HdmiCheck        string `json:"hdmi_check"`
 	HdmiCheckIp      string `json:"hdmi_check_ip"`
 	HideFolders      string `json:"hide_folders"`
@@ -29,6 +29,7 @@ type AppConfig struct {
 	EncAudioBitrate  string `json:"enc_audio_bitrate"`
 	EncAudioBitdepth string `json:"enc_audio_bitdepth"`
 	EncAudioCh       string `json:"enc_audio_ch"`
+	ViewMode         string `json:"view_mode"`
 }
 
 // Default returns an AppConfig populated with safe fallback defaults.
@@ -50,6 +51,7 @@ func Default() AppConfig {
 		EncAudioBitrate:  "640k",
 		EncAudioBitdepth: "16",
 		EncAudioCh:       "6",
+		ViewMode:         "list",
 	}
 }
 

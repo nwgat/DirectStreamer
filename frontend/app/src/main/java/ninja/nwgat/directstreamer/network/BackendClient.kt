@@ -57,6 +57,8 @@ class BackendClient(
                 ?.let { rewriteHost(baseUrl, it) }
             val audioUrl = obj.optString("audio_url", "").takeIf { it.isNotEmpty() }
                 ?.let { rewriteHost(baseUrl, it) }
+            val posterUrl = obj.optString("poster_url", "").takeIf { it.isNotEmpty() }
+                ?.let { rewriteHost(baseUrl, it) }
 
             files.add(
                 FileItem(
@@ -65,7 +67,8 @@ class BackendClient(
                     type = obj.getString("type"),
                     hdrType = obj.optString("hdr_type", ""),
                     subtitleUrl = subUrl,
-                    audioUrl = audioUrl
+                    audioUrl = audioUrl,
+                    posterUrl = posterUrl
                 )
             )
         }

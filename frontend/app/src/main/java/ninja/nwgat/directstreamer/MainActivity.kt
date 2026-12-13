@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.model.FileItem
 import ninja.nwgat.directstreamer.network.ApkUpdater
 import ninja.nwgat.directstreamer.network.BackendClient
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS_NAME = "app_prefs"
         private const val KEY_BACKEND_URL = "backend_url"
+        private const val KEY_VIEW_MODE = "view_mode"
         private const val COLOR_DV_OK = "#2ECC71"
         private const val COLOR_DV_WARN = "#F59E0B"
         private const val COLOR_DV_OFF = "#EF4444"
@@ -43,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var headerLayout: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var updateButton: Button
+    private lateinit var viewModeButton: Button
     private lateinit var dvStatusIcon: ImageView
     private lateinit var dvStatusText: TextView
     private lateinit var dvRecommendationText: TextView
@@ -64,11 +67,15 @@ class MainActivity : AppCompatActivity() {
         dvStatusIcon = findViewById(R.id.dv_status_icon)
         dvStatusText = findViewById(R.id.dv_status_text)
         dvRecommendationText = findViewById(R.id.dv_recommendation_text)
-
-        recyclerView.layoutManager = LinearLayoutManager(this)
-        recyclerView.adapter = adapter
+        viewModeButton = findViewById(R.id.btn_toggle_view_mode)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedMode = prefs.getString(KEY_VIEW_MODE, AppConfig.viewMode) ?: "list"
+        AppConfig.viewMode = if (savedMode == "poster") "poster" else "list"
+
+        recyclerView.adapter = adapter
+        applyViewMode(AppConfig.viewMode, persistLocal = false)
+
         val currentUrl = prefs.getString(KEY_BACKEND_URL, BuildConfig.BACKEND_URL) ?: BuildConfig.BACKEND_URL
         urlInput.setText(currentUrl)
 
@@ -85,13 +92,62 @@ class MainActivity : AppCompatActivity() {
             startApkUpdate(urlInput.text.toString().trim().trimEnd('/'))
         }
 
+        viewModeButton.setOnClickListener {
+            val nextMode = if (adapter.viewMode == FileAdapter.ViewMode.POSTER) "list" else "poster"
+            AppConfig.viewMode = nextMode
+            applyViewMode(nextMode, persistLocal = true)
+            headerLayout.visibility = View.GONE
+            recyclerView.requestFocus()
+        }
+
+        AppConfig.onConfigChanged = {
+            runOnUiThread {
+                applyViewMode(AppConfig.viewMode, persistLocal = true)
+            }
+        }
+
         refreshDolbyVisionStatus()
         fetchConfigAndFiles(currentUrl)
+    }
+
+    override fun onDestroy() {
+        AppConfig.onConfigChanged = null
+        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         refreshDolbyVisionStatus()
+        applyViewMode(AppConfig.viewMode, persistLocal = false)
+    }
+
+    private fun applyViewMode(mode: String, persistLocal: Boolean) {
+        val target = if (mode.equals("poster", ignoreCase = true)) {
+            FileAdapter.ViewMode.POSTER
+        } else {
+            FileAdapter.ViewMode.LIST
+        }
+
+        if (persistLocal) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_VIEW_MODE, if (target == FileAdapter.ViewMode.POSTER) "poster" else "list")
+                .apply()
+        }
+
+        viewModeButton.text = if (target == FileAdapter.ViewMode.POSTER) "Mode: Poster" else "Mode: List"
+
+        val desiredOrientation = if (target == FileAdapter.ViewMode.POSTER) {
+            LinearLayoutManager.HORIZONTAL
+        } else {
+            LinearLayoutManager.VERTICAL
+        }
+        val currentLm = recyclerView.layoutManager as? LinearLayoutManager
+        if (currentLm == null || currentLm.orientation != desiredOrientation) {
+            recyclerView.layoutManager = LinearLayoutManager(this, desiredOrientation, false)
+            recyclerView.recycledViewPool.clear()
+        }
+        adapter.viewMode = target
     }
 
     private fun startApkUpdate(baseUrl: String) {
@@ -149,7 +205,10 @@ class MainActivity : AppCompatActivity() {
                     if (recyclerView.hasFocus()) {
                         val focusedChild = recyclerView.focusedChild
                         val position = focusedChild?.let { recyclerView.getChildAdapterPosition(it) } ?: -1
-                        if ((position == 0 || adapter.itemCount == 0) && headerLayout.visibility == View.GONE) {
+                        val atTop = adapter.viewMode == FileAdapter.ViewMode.POSTER ||
+                            position == 0 ||
+                            adapter.itemCount == 0
+                        if (atTop && headerLayout.visibility == View.GONE) {
                             headerLayout.visibility = View.VISIBLE
                             refreshDolbyVisionStatus()
                             urlInput.requestFocus()
