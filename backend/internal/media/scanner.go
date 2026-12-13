@@ -23,6 +23,7 @@ type FileItem struct {
 	URL         string    `json:"url"`
 	SubtitleURL string    `json:"subtitle_url,omitempty"`
 	AudioURL    string    `json:"audio_url,omitempty"`
+	PosterURL   string    `json:"poster_url,omitempty"`
 	Type        string    `json:"type"`
 	HDRType     string    `json:"hdr_type"`
 	ModTime     time.Time `json:"-"`
@@ -41,10 +42,37 @@ var ExternalAudioExtensions = []string{
 	".m4a",
 }
 
-// SidecarExtensions lists all non-video sidecar file suffixes (subtitles + external audio).
-var SidecarExtensions = append([]string{".srt"}, ExternalAudioExtensions...)
+// PosterExtensions lists supported sidecar poster image suffixes in priority order.
+var PosterExtensions = []string{
+	".jpeg",
+	".jpg",
+	".png",
+}
 
-// IsSidecarFile reports whether path ends with a recognized subtitle or external audio extension.
+var posterLookupExtensions = []string{
+	".jpeg",
+	".jpg",
+	".png",
+	".JPEG",
+	".JPG",
+	".PNG",
+}
+
+// SidecarExtensions lists all non-video sidecar file suffixes (subtitles, external audio, and posters).
+var SidecarExtensions = append(append([]string{".srt"}, ExternalAudioExtensions...), PosterExtensions...)
+
+// IsPosterFile reports whether path ends with a recognized poster image extension.
+func IsPosterFile(path string) bool {
+	lower := strings.ToLower(path)
+	for _, ext := range PosterExtensions {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSidecarFile reports whether path ends with a recognized subtitle, external audio, or poster extension.
 func IsSidecarFile(path string) bool {
 	lower := strings.ToLower(path)
 	for _, ext := range SidecarExtensions {
@@ -179,6 +207,7 @@ func (s *Scanner) BuildFileList() {
 		basePathNoExt := strings.TrimSuffix(path, filepath.Ext(path))
 		subURL := s.findSidecarURL(relPath, basePathNoExt, []string{".srt"})
 		audioURL := s.findSidecarURL(relPath, basePathNoExt, ExternalAudioExtensions)
+		posterURL := s.findSidecarURL(relPath, basePathNoExt, posterLookupExtensions)
 
 		if audioURL == "" && cfg.EncAudio == "yes" && s.transcoder != nil {
 			if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
@@ -196,6 +225,7 @@ func (s *Scanner) BuildFileList() {
 			URL:         streamURL,
 			SubtitleURL: subURL,
 			AudioURL:    audioURL,
+			PosterURL:   posterURL,
 			Type:        "video",
 			HDRType:     hdr,
 			ModTime:     info.ModTime(),

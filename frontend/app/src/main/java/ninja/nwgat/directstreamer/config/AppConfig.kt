@@ -9,6 +9,8 @@ object AppConfig {
     @Volatile var dvforce: String = "yes"
     @Volatile var tunneling: Boolean = false
     @Volatile var subtitles: String = "always"
+    @Volatile var viewMode: String = "list"
+    @Volatile var onConfigChanged: (() -> Unit)? = null
 
     fun updateFromJson(json: JSONObject) {
         showToasts = json.optString("show_toasts", "yes") == "yes"
@@ -16,6 +18,11 @@ object AppConfig {
         dvforce = json.optString("dvforce", "yes").lowercase()
         tunneling = json.optString("tunneling", "no") == "yes"
         subtitles = json.optString("subtitles", "always")
+        val mode = json.optString("view_mode", "").lowercase()
+        if (mode == "list" || mode == "poster") {
+            viewMode = mode
+        }
+        onConfigChanged?.invoke()
     }
 
     fun updateFromUri(uri: Uri) {
@@ -28,5 +35,9 @@ object AppConfig {
         uri.getQueryParameter("subtitles")?.let {
             if (it == "always" || it == "off") subtitles = it
         }
+        uri.getQueryParameter("view_mode")?.lowercase()?.let {
+            if (it == "list" || it == "poster") viewMode = it
+        }
+        onConfigChanged?.invoke()
     }
 }

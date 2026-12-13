@@ -71,7 +71,60 @@ func TestScannerSidecarsAndHiddenFolders(t *testing.T) {
 	if items[0].SubtitleURL == "" || items[0].AudioURL == "" {
 		t.Fatalf("expected sidecar URLs to be populated: %+v", items[0])
 	}
-	if !IsSidecarFile("foo.eac3.mka") || !IsSidecarFile("bar.srt") || IsSidecarFile("movie.mkv") {
+	if !IsSidecarFile("foo.eac3.mka") || !IsSidecarFile("bar.srt") || !IsSidecarFile("poster.jpg") || IsSidecarFile("movie.mkv") {
 		t.Fatalf("IsSidecarFile returned unexpected result")
+	}
+	if !IsPosterFile("a.jpeg") || !IsPosterFile("b.JPG") || !IsPosterFile("c.png") || IsPosterFile("d.mkv") {
+		t.Fatalf("IsPosterFile returned unexpected result")
+	}
+}
+
+func TestScannerPosterSidecars(t *testing.T) {
+	mediaDir := t.TempDir()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	store := config.NewStore(cfgPath)
+
+	mustWrite := func(rel string) {
+		full := filepath.Join(mediaDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("test"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mustWrite("a_jpeg.mkv")
+	mustWrite("a_jpeg.jpeg")
+	mustWrite("b_jpg.mkv")
+	mustWrite("b_jpg.jpg")
+	mustWrite("c_png.mp4")
+	mustWrite("c_png.png")
+	mustWrite("d_none.mkv")
+
+	scanner := NewScanner(mediaDir, "10.0.0.1", "8282", store)
+	scanner.SetProbeFunc(func(string) string { return "SDR" })
+	scanner.BuildFileList()
+
+	var items []FileItem
+	if err := json.Unmarshal(scanner.CachedFilesJSON(), &items); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	byName := make(map[string]FileItem, len(items))
+	for _, it := range items {
+		byName[it.Name] = it
+	}
+
+	if got := byName["a_jpeg.mkv"].PosterURL; got != "http://10.0.0.1:8282/stream/a_jpeg.jpeg" {
+		t.Errorf("a_jpeg.mkv poster = %q, want .jpeg URL", got)
+	}
+	if got := byName["b_jpg.mkv"].PosterURL; got != "http://10.0.0.1:8282/stream/b_jpg.jpg" {
+		t.Errorf("b_jpg.mkv poster = %q, want .jpg URL", got)
+	}
+	if got := byName["c_png.mp4"].PosterURL; got != "http://10.0.0.1:8282/stream/c_png.png" {
+		t.Errorf("c_png.mp4 poster = %q, want .png URL", got)
+	}
+	if got := byName["d_none.mkv"].PosterURL; got != "" {
+		t.Errorf("d_none.mkv poster = %q, want empty", got)
 	}
 }

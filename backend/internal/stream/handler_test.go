@@ -54,4 +54,15 @@ func TestHandlerRangeAndPathTraversal(t *testing.T) {
 	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("expected 416, got %d", rec.Code)
 	}
+
+	// Poster image MIME types.
+	if got := ContentTypeForPath("movie.jpeg"); got != "image/jpeg" {
+		t.Fatalf("expected image/jpeg for .jpeg, got %q", got)
+	}
+	if got := ContentTypeForPath("movie.JPG"); got != "image/jpeg" {
+		t.Fatalf("expected image/jpeg for .JPG, got %q", got)
+	}
+	if got := ContentTypeForPath("movie.png"); got != "image/png" {
+		t.Fatalf("expected image/png for .png, got %q", got)
+	}
 }

@@ -1,6 +1,22 @@
 (() => {
     let logEventSource = null;
     let allFiles = [];
+    let currentViewMode = localStorage.getItem('ds_view_mode') === 'poster' ? 'poster' : 'list';
+
+    function updateViewModeButton() {
+        const btn = document.getElementById('btn-view-mode');
+        if (!btn) return;
+        btn.textContent = currentViewMode === 'poster' ? '☰ List Mode' : '🖼 Poster Mode';
+    }
+
+    function setViewMode(mode, persistLocal) {
+        currentViewMode = mode === 'poster' ? 'poster' : 'list';
+        if (persistLocal) {
+            localStorage.setItem('ds_view_mode', currentViewMode);
+        }
+        updateViewModeButton();
+        applySearchFilter();
+    }
 
     function switchTab(tabId) {
         document.querySelectorAll('.content-section').forEach(el => {
@@ -41,9 +57,37 @@
         return span;
     }
 
+    function createActionButtons(file) {
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+
+        const browserBtn = document.createElement('button');
+        browserBtn.type = 'button';
+        browserBtn.className = 'btn-browser';
+        browserBtn.textContent = '▶ Browser';
+        browserBtn.addEventListener('click', () => playInBrowser(file.url));
+
+        const tvBtn = document.createElement('button');
+        tvBtn.type = 'button';
+        tvBtn.className = 'btn-tv';
+        tvBtn.textContent = '📺 TV';
+        tvBtn.addEventListener('click', () =>
+            playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null)
+        );
+
+        actions.appendChild(browserBtn);
+        actions.appendChild(tvBtn);
+        return actions;
+    }
+
+    function stripExtension(name) {
+        return (name || '').replace(/\.[^/.]+$/, '');
+    }
+
     function renderFiles(files) {
         const list = document.getElementById('file-list');
         list.textContent = '';
+        list.className = currentViewMode === 'poster' ? 'poster-strip' : '';
 
         if (!files || files.length === 0) {
             const empty = document.createElement('div');
@@ -54,51 +98,104 @@
         }
 
         const fragment = document.createDocumentFragment();
-        files.forEach(file => {
-            const item = document.createElement('div');
-            item.className = 'file-item';
+        if (currentViewMode === 'poster') {
+            files.forEach(file => {
+                const card = document.createElement('div');
+                card.className = 'poster-card';
 
-            const info = document.createElement('div');
-            info.className = 'file-info';
+                const mediaBox = document.createElement('div');
+                mediaBox.className = 'poster-art';
+                mediaBox.addEventListener('click', () =>
+                    playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null)
+                );
 
-            const nameRow = document.createElement('div');
-            nameRow.className = 'file-name';
-            nameRow.appendChild(document.createTextNode(file.name + ' '));
-            if (file.hdr_type) {
-                nameRow.appendChild(createTag(file.hdr_type, false));
-            }
-            if (file.subtitle_url) {
-                nameRow.appendChild(createTag('CC', true));
-            }
-            if (file.audio_url) {
-                nameRow.appendChild(createTag('External Audio', true));
-            }
-            info.appendChild(nameRow);
+                if (file.poster_url) {
+                    const img = document.createElement('img');
+                    img.src = file.poster_url;
+                    img.alt = file.name;
+                    img.loading = 'lazy';
+                    img.addEventListener('error', () => {
+                        img.remove();
+                        const fb = document.createElement('div');
+                        fb.className = 'poster-fallback';
+                        fb.textContent = stripExtension(file.name);
+                        mediaBox.appendChild(fb);
+                    });
+                    mediaBox.appendChild(img);
+                } else {
+                    const fb = document.createElement('div');
+                    fb.className = 'poster-fallback';
+                    fb.textContent = stripExtension(file.name);
+                    mediaBox.appendChild(fb);
+                }
 
-            const actions = document.createElement('div');
-            actions.className = 'actions';
+                if (file.hdr_type) {
+                    const badge = document.createElement('span');
+                    badge.className = 'poster-hdr-badge';
+                    badge.textContent = file.hdr_type;
+                    mediaBox.appendChild(badge);
+                }
 
-            const browserBtn = document.createElement('button');
-            browserBtn.type = 'button';
-            browserBtn.className = 'btn-browser';
-            browserBtn.textContent = '▶ Browser';
-            browserBtn.addEventListener('click', () => playInBrowser(file.url));
+                const meta = document.createElement('div');
+                meta.className = 'poster-meta';
 
-            const tvBtn = document.createElement('button');
-            tvBtn.type = 'button';
-            tvBtn.className = 'btn-tv';
-            tvBtn.textContent = '📺 TV';
-            tvBtn.addEventListener('click', () =>
-                playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null)
-            );
+                const title = document.createElement('div');
+                title.className = 'poster-title';
+                title.title = file.name;
+                title.textContent = stripExtension(file.name);
+                meta.appendChild(title);
 
-            actions.appendChild(browserBtn);
-            actions.appendChild(tvBtn);
+                if (file.subtitle_url || file.audio_url) {
+                    const tags = document.createElement('div');
+                    tags.className = 'poster-tags';
+                    if (file.subtitle_url) tags.appendChild(createTag('CC', true));
+                    if (file.audio_url) tags.appendChild(createTag('External Audio', true));
+                    meta.appendChild(tags);
+                }
 
-            item.appendChild(info);
-            item.appendChild(actions);
-            fragment.appendChild(item);
-        });
+                meta.appendChild(createActionButtons(file));
+
+                card.appendChild(mediaBox);
+                card.appendChild(meta);
+                fragment.appendChild(card);
+            });
+        } else {
+            files.forEach(file => {
+                const item = document.createElement('div');
+                item.className = 'file-item';
+
+                if (file.poster_url) {
+                    const thumb = document.createElement('img');
+                    thumb.className = 'file-thumb';
+                    thumb.src = file.poster_url;
+                    thumb.alt = '';
+                    thumb.loading = 'lazy';
+                    thumb.addEventListener('error', () => thumb.remove());
+                    item.appendChild(thumb);
+                }
+
+                const info = document.createElement('div');
+                info.className = 'file-info';
+
+                const nameRow = document.createElement('div');
+                nameRow.className = 'file-name';
+                nameRow.appendChild(document.createTextNode(file.name + ' '));
+                if (file.hdr_type) {
+                    nameRow.appendChild(createTag(file.hdr_type, false));
+                }
+                if (file.subtitle_url) {
+                    nameRow.appendChild(createTag('CC', true));
+                }
+                if (file.audio_url) {
+                    nameRow.appendChild(createTag('External Audio', true));
+                }
+                info.appendChild(nameRow);
+
+                item.appendChild(info);
+                item.appendChild(createActionButtons(file));
+                fragment.appendChild(item);
+            });
+        }
 
         list.appendChild(fragment);
     }
@@ -149,6 +246,7 @@
             document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
             document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
+            document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
         } catch (e) {
             alert('Failed to load settings.');
         }
@@ -174,7 +272,8 @@
             enc_audio_codec: document.getElementById('cfg-enc-audio-codec').value,
             enc_audio_bitrate: document.getElementById('cfg-enc-audio-bitrate').value.trim(),
             enc_audio_bitdepth: document.getElementById('cfg-enc-audio-bitdepth').value,
-            enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim()
+            enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim(),
+            view_mode: document.getElementById('cfg-view-mode').value
         };
 
         try {
@@ -184,6 +283,7 @@
                 body: JSON.stringify(payload)
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
+            setViewMode(payload.view_mode, true);
             alert('Settings saved successfully! ADB Manager is restarting automatically.');
         } catch (err) {
             alert('Failed to save settings.');
@@ -389,6 +489,16 @@
     });
 
     document.getElementById('file-search').addEventListener('input', applySearchFilter);
+    document.getElementById('btn-view-mode').addEventListener('click', () => {
+        setViewMode(currentViewMode === 'poster' ? 'list' : 'poster', true);
+    });
+    document.getElementById('file-list').addEventListener('wheel', e => {
+        const list = document.getElementById('file-list');
+        if (currentViewMode === 'poster' && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            list.scrollLeft += e.deltaY;
+            e.preventDefault();
+        }
+    }, { passive: false });
     document.getElementById('config-form').addEventListener('submit', saveSettings);
     document.getElementById('close-modal').addEventListener('click', closePlayerModal);
 
@@ -406,8 +516,23 @@
         playOnTV(document.getElementById('play-url-input').value.trim(), null, null, null);
     });
 
+    async function initViewMode() {
+        updateViewModeButton();
+        if (localStorage.getItem('ds_view_mode')) return;
+        try {
+            const res = await fetch('/api/config');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.view_mode === 'poster' || data.view_mode === 'list') {
+                setViewMode(data.view_mode, false);
+            }
+        } catch (e) {
+        }
+    }
+
     initDropZone();
     initLogs();
     switchTab('file-list-section');
+    initViewMode();
     loadFiles();
 })();

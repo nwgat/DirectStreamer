@@ -186,6 +186,9 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	q.Set("dvforce", cfg.Dvforce)
 	q.Set("tunneling", cfg.Tunneling)
 	q.Set("subtitles", cfg.Subtitles)
+	if cfg.ViewMode != "" {
+		q.Set("view_mode", cfg.ViewMode)
+	}
 
 	endpoint := fmt.Sprintf("http://%s:8080/config?%s", cfg.TvIP, q.Encode())
 	resp, err := s.deps.HTTPClient.Get(endpoint)
