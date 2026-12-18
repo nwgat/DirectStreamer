@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -28,12 +29,14 @@ func main() {
 	hostIP := getEnv("BACKEND_IP", "127.0.0.1")
 	port := getEnv("PORT", "8282")
 	configPath := getEnv("CONFIG_PATH", "/ds-data/config.json")
+	imdbCachePath := getEnv("IMDB_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "imdb-cache.json"))
 	audioCacheDir := getEnv("AUDIO_CACHE_DIR", "/ds-data/audio-cache")
 	publicDir := getEnv("PUBLIC_DIR", "/app/public")
 	webosKeyFile := getEnv("WEBOS_KEY_FILE", "/ds-data/.lgtv_key")
 
 	cfgStore := config.NewStore(configPath)
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
+	scanner.SetTitleResolver(media.NewTitleResolver(imdbCachePath))
 	transcoder := audio.NewTranscoder(audioCacheDir, scanner.TriggerRebuild)
 	scanner.SetTranscoder(transcoder)
 	hdmiMonitor := webos.NewMonitor(cfgStore, webosKeyFile)

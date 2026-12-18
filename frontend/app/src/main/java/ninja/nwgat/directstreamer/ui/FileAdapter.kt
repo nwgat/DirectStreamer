@@ -89,7 +89,7 @@ class FileAdapter(
 
     private fun bindListItem(holder: ListViewHolder, item: FileItem) {
         val label = buildString {
-            append(item.name)
+            append(item.title ?: item.name)
             if (item.subtitleUrl != null) append(" [CC]")
             if (item.audioUrl != null) append(" [External Audio]")
         }
@@ -98,7 +98,7 @@ class FileAdapter(
     }
 
     private fun bindPosterItem(holder: PosterViewHolder, item: FileItem) {
-        val displayTitle = item.name.substringBeforeLast('.', item.name)
+        val displayTitle = item.title ?: item.name.substringBeforeLast('.', item.name)
         holder.titleView.text = displayTitle
         holder.posterFallback.text = displayTitle
 

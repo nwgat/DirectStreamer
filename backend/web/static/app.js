@@ -84,6 +84,13 @@
         return (name || '').replace(/\.[^/.]+$/, '');
     }
 
+    function displayTitle(file, stripExt) {
+        if (file && file.title) {
+            return file.title;
+        }
+        return stripExt ? stripExtension(file && file.name) : ((file && file.name) || '');
+    }
+
     function renderFiles(files) {
         const list = document.getElementById('file-list');
         list.textContent = '';
@@ -100,6 +107,7 @@
         const fragment = document.createDocumentFragment();
         if (currentViewMode === 'poster') {
             files.forEach(file => {
+                const label = displayTitle(file, true);
                 const card = document.createElement('div');
                 card.className = 'poster-card';
 
@@ -112,20 +120,20 @@
                 if (file.poster_url) {
                     const img = document.createElement('img');
                     img.src = file.poster_url;
-                    img.alt = file.name;
+                    img.alt = label;
                     img.loading = 'lazy';
                     img.addEventListener('error', () => {
                         img.remove();
                         const fb = document.createElement('div');
                         fb.className = 'poster-fallback';
-                        fb.textContent = stripExtension(file.name);
+                        fb.textContent = label;
                         mediaBox.appendChild(fb);
                     });
                     mediaBox.appendChild(img);
                 } else {
                     const fb = document.createElement('div');
                     fb.className = 'poster-fallback';
-                    fb.textContent = stripExtension(file.name);
+                    fb.textContent = label;
                     mediaBox.appendChild(fb);
                 }
 
@@ -141,8 +149,8 @@
 
                 const title = document.createElement('div');
                 title.className = 'poster-title';
-                title.title = file.name;
-                title.textContent = stripExtension(file.name);
+                title.title = file.title ? file.title + ' (' + file.name + ')' : file.name;
+                title.textContent = label;
                 meta.appendChild(title);
 
                 if (file.subtitle_url || file.audio_url) {
@@ -161,6 +169,7 @@
             });
         } else {
             files.forEach(file => {
+                const label = displayTitle(file, false);
                 const item = document.createElement('div');
                 item.className = 'file-item';
 
@@ -179,7 +188,8 @@
 
                 const nameRow = document.createElement('div');
                 nameRow.className = 'file-name';
-                nameRow.appendChild(document.createTextNode(file.name + ' '));
+                nameRow.title = file.name;
+                nameRow.appendChild(document.createTextNode(label + ' '));
                 if (file.hdr_type) {
                     nameRow.appendChild(createTag(file.hdr_type, false));
                 }
@@ -218,6 +228,8 @@
             return;
         }
         const filtered = allFiles.filter(file =>
+            (file.title || '').toLowerCase().includes(query) ||
+            (file.imdb_id || '').toLowerCase().includes(query) ||
             (file.name || '').toLowerCase().includes(query) ||
             (file.hdr_type || '').toLowerCase().includes(query)
         );
