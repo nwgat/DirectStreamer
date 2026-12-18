@@ -2,7 +2,9 @@ package media
 
 import (
 	"bytes"
+	"log"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -11,16 +13,27 @@ import (
 type ProbeResult struct {
 	HDRType string
 	IMDbID  string
+	TagKeys []string
 }
 
-var imdbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)
+var (
+	imdbIDPattern        = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(tt\d{5,})(?:$|[^0-9])`)
+	imdbDigitsOnlyRegexp = regexp.MustCompile(`^\d{5,10}$`)
+)
 
 // ProbeMedia inspects the primary video stream and container tags with ffprobe.
 func ProbeMedia(filePath string) ProbeResult {
 	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_format", filePath)
-	var stdoutBuf bytes.Buffer
+	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
+	cmd.Stderr = &stderrBuf
 	if err := cmd.Run(); err != nil {
+		errMsg := strings.TrimSpace(stderrBuf.String())
+		if errMsg != "" {
+			log.Printf("⚠️ ffprobe failed for %s: %v (%s)", filepath.Base(filePath), err, errMsg)
+		} else {
+			log.Printf("⚠️ ffprobe failed for %s: %v", filepath.Base(filePath), err)
+		}
 		return ProbeResult{HDRType: "Scanning Error"}
 	}
 	return ParseProbeOutput(stdoutBuf.String())
@@ -38,21 +51,30 @@ func ParseProbeOutput(raw string) ProbeResult {
 	if streamRaw == "" {
 		streamRaw = raw
 	}
+	imdbID, tagKeys := extractIMDbAndTagKeys(raw)
 	return ProbeResult{
 		HDRType: ClassifyProbeOutput(streamRaw),
-		IMDbID:  ExtractIMDbID(raw),
+		IMDbID:  imdbID,
+		TagKeys: tagKeys,
 	}
 }
 
 // ExtractIMDbID scans ffprobe TAG: lines for an IMDb title identifier (tt<digits>).
 // Format-level tags and tags whose key mentions "imdb" take precedence.
 func ExtractIMDbID(raw string) string {
+	id, _ := extractIMDbAndTagKeys(raw)
+	return id
+}
+
+func extractIMDbAndTagKeys(raw string) (string, []string) {
 	var (
 		formatIMDb string
 		formatAny  string
 		streamIMDb string
 		streamAny  string
+		tagKeys    []string
 	)
+	seenKeys := make(map[string]struct{})
 
 	section := "format"
 	for _, line := range strings.Split(raw, "\n") {
@@ -80,15 +102,25 @@ func ExtractIMDbID(raw string) string {
 		if eqIdx <= 0 {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(rest[:eqIdx]))
-		val := rest[eqIdx+1:]
+		rawKey := strings.TrimSpace(rest[:eqIdx])
+		key := strings.ToLower(rawKey)
+		val := strings.TrimSpace(rest[eqIdx+1:])
 
-		match := imdbIDPattern.FindStringSubmatch(val)
-		if len(match) < 2 {
+		if _, seen := seenKeys[key]; !seen {
+			seenKeys[key] = struct{}{}
+			tagKeys = append(tagKeys, rawKey)
+		}
+
+		isIMDbKey := strings.Contains(key, "imdb")
+		var id string
+		if match := imdbIDPattern.FindStringSubmatch(val); len(match) >= 2 {
+			id = strings.ToLower(match[1])
+		} else if isIMDbKey && imdbDigitsOnlyRegexp.MatchString(val) {
+			id = "tt" + val
+		}
+		if id == "" {
 			continue
 		}
-		id := strings.ToLower(match[1])
-		isIMDbKey := strings.Contains(key, "imdb")
 
 		if section == "stream" {
 			if isIMDbKey && streamIMDb == "" {
@@ -107,10 +139,10 @@ func ExtractIMDbID(raw string) string {
 
 	for _, candidate := range []string{formatIMDb, formatAny, streamIMDb, streamAny} {
 		if candidate != "" {
-			return candidate
+			return candidate, tagKeys
 		}
 	}
-	return ""
+	return "", tagKeys
 }
 
 func extractSection(raw, startMarker, endMarker string) string {

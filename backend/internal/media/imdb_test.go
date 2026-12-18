@@ -66,6 +66,28 @@ filename=/media/dark_knight.mkv
 			wantIMDb: "tt0468569",
 		},
 		{
+			name: "Underscore-delimited IMDb ID in tag",
+			raw: `[STREAM]
+color_transfer=bt709
+[/STREAM]
+[FORMAT]
+TAG:note=imdb_tt0133093_remux
+[/FORMAT]`,
+			wantHDR:  "SDR",
+			wantIMDb: "tt0133093",
+		},
+		{
+			name: "Numeric-only IMDB tag value",
+			raw: `[STREAM]
+color_transfer=bt709
+[/STREAM]
+[FORMAT]
+TAG:IMDB=0133093
+[/FORMAT]`,
+			wantHDR:  "SDR",
+			wantIMDb: "tt0133093",
+		},
+		{
 			name: "No IMDb tag ignores filename",
 			raw: `[STREAM]
 color_transfer=bt709

@@ -75,6 +75,8 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 	if err != nil || title == "" {
 		if err != nil {
 			log.Printf("⚠️ IMDb lookup failed for %s: %v; trying Wikidata", id, err)
+		} else {
+			log.Printf("ℹ️ IMDb ID %s not found on IMDb; trying Wikidata", id)
 		}
 		wikiTitle, wikiErr := r.lookupWikidata(ctx, id)
 		if wikiErr != nil {
@@ -85,6 +87,7 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 
 	title = strings.TrimSpace(title)
 	if title == "" {
+		log.Printf("⚠️ IMDb ID %s not found on IMDb or Wikidata", id)
 		r.mu.Lock()
 		r.failed[id] = time.Now()
 		r.mu.Unlock()
