@@ -21,6 +21,9 @@ func TestClassifyProbeOutput(t *testing.T) {
 		{"DV Profile 5 via dvhe", "codec_tag_string=dvhe\ndv_profile=5\n", "◗◖ Dolby Vision Profile 5"},
 		{"DV dv_profile precedence", "TAG:note=profile=7\nside_data_type=DOVI configuration record\ndv_profile=8\n", "◗◖ Dolby Vision Profile 8"},
 		{"HDR10", "color_transfer=smpte2084\ncolor_primaries=bt2020\n", "HDR10 / HLG"},
+		{"HDR10 via mastering display metadata", "color_transfer=unknown\ncolor_primaries=unknown\n[SIDE_DATA]\nside_data_type=Mastering display metadata\n[/SIDE_DATA]\n", "HDR10 / HLG"},
+		{"HDR10 via content light level metadata", "color_transfer=unknown\n[SIDE_DATA]\nside_data_type=Content light level metadata\nmax_content=1000\n[/SIDE_DATA]\n", "HDR10 / HLG"},
+		{"HDR10+ via dynamic metadata", "color_transfer=unknown\n[SIDE_DATA]\nside_data_type=HDR Dynamic Metadata SMPTE2094-40\n[/SIDE_DATA]\n", "HDR10 / HLG"},
 		{"SDR", "color_transfer=bt709\n", "SDR"},
 	}
 	for _, tc := range cases {

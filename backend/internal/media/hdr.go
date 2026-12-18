@@ -17,13 +17,39 @@ var imdbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)
 
 // ProbeMedia inspects the primary video stream and container tags with ffprobe.
 func ProbeMedia(filePath string) ProbeResult {
-	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_format", filePath)
+	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "V:0", "-show_streams", "-show_format", filePath)
 	var stdoutBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	if err := cmd.Run(); err != nil {
 		return ProbeResult{HDRType: "Scanning Error"}
 	}
-	return ParseProbeOutput(stdoutBuf.String())
+	res := ParseProbeOutput(stdoutBuf.String())
+	if res.HDRType == "SDR" {
+		if frameHDR := probeFirstFrameHDR(filePath); frameHDR != "" && frameHDR != "SDR" {
+			res.HDRType = frameHDR
+		}
+	}
+	return res
+}
+
+// probeFirstFrameHDR decodes the first video frame's color metadata and side data
+// to detect HDR10/HLG/DV signaling that is present only in bitstream VUI/SEI.
+func probeFirstFrameHDR(filePath string) string {
+	cmd := exec.Command(
+		"ffprobe",
+		"-v", "error",
+		"-select_streams", "V:0",
+		"-read_intervals", "%+#1",
+		"-show_frames",
+		"-show_entries", "frame=color_transfer,color_primaries,color_space:frame_side_data",
+		filePath,
+	)
+	var stdoutBuf bytes.Buffer
+	cmd.Stdout = &stdoutBuf
+	if err := cmd.Run(); err != nil {
+		return ""
+	}
+	return ClassifyProbeOutput(stdoutBuf.String())
 }
 
 // DetectHDRType inspects the primary video stream with ffprobe and classifies its HDR format.
@@ -155,9 +181,13 @@ func ClassifyProbeOutput(raw string) string {
 	}
 
 	if strings.Contains(probeOutput, "smpte2084") ||
+		strings.Contains(probeOutput, "st2084") ||
 		strings.Contains(probeOutput, "arib-std-b67") ||
 		strings.Contains(probeOutput, "bt2020") ||
-		strings.Contains(probeOutput, "smpte2094") {
+		strings.Contains(probeOutput, "smpte2094") ||
+		strings.Contains(probeOutput, "mastering display metadata") ||
+		strings.Contains(probeOutput, "content light level metadata") ||
+		strings.Contains(probeOutput, "hdr dynamic metadata") {
 		return "HDR10 / HLG"
 	}
 
