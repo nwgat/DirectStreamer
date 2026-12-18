@@ -329,7 +329,15 @@ func (s *Scanner) resolveProbe(cleanPath, fullPath string) ProbeResult {
 	if exists && existing.HDRType != "Scanning Error" {
 		return existing
 	}
-	return s.probeFunc(fullPath)
+	res := s.probeFunc(fullPath)
+	if res.HDRType != "Scanning Error" && res.IMDbID == "" {
+		tagSummary := "none"
+		if len(res.TagKeys) > 0 {
+			tagSummary = strings.Join(res.TagKeys, ", ")
+		}
+		log.Printf("ℹ️ IMDb ID not found in %s (tags: %s)", cleanPath, tagSummary)
+	}
+	return res
 }
 
 // Watch performs an initial scan and monitors mediaDir for changes until ctx is canceled.
