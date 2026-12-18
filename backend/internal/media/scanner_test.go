@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -126,5 +127,48 @@ func TestScannerPosterSidecars(t *testing.T) {
 	}
 	if got := byName["d_none.mkv"].PosterURL; got != "" {
 		t.Errorf("d_none.mkv poster = %q, want empty", got)
+	}
+}
+
+func TestScannerPopulatesIMDbTitleAndFallsBack(t *testing.T) {
+	mediaDir := t.TempDir()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	store := config.NewStore(cfgPath)
+
+	for _, name := range []string{"sen_to_chihiro.mkv", "home_video.mkv"} {
+		if err := os.WriteFile(filepath.Join(mediaDir, name), []byte("data"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	scanner := NewScanner(mediaDir, "10.0.0.1", "8282", store)
+	scanner.SetMediaProbeFunc(func(path string) ProbeResult {
+		if filepath.Base(path) == "sen_to_chihiro.mkv" {
+			return ProbeResult{HDRType: "HDR10 / HLG", IMDbID: "tt0245429"}
+		}
+		return ProbeResult{HDRType: "SDR"}
+	})
+	scanner.SetTitleLookupFunc(func(_ context.Context, imdbID string) string {
+		if imdbID == "tt0245429" {
+			return "Spirited Away"
+		}
+		return ""
+	})
+	scanner.BuildFileList()
+
+	var items []FileItem
+	if err := json.Unmarshal(scanner.CachedFilesJSON(), &items); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	byName := make(map[string]FileItem, len(items))
+	for _, it := range items {
+		byName[it.Name] = it
+	}
+
+	if got := byName["sen_to_chihiro.mkv"]; got.Title != "Spirited Away" || got.IMDbID != "tt0245429" {
+		t.Errorf("sen_to_chihiro.mkv = %+v, want Title=Spirited Away, IMDbID=tt0245429", got)
+	}
+	if got := byName["home_video.mkv"]; got.Title != "" || got.IMDbID != "" {
+		t.Errorf("home_video.mkv = %+v, want empty Title and IMDbID", got)
 	}
 }

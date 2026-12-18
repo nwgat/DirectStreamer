@@ -5,6 +5,8 @@ data class FileItem(
     val url: String,
     val type: String,
     val hdrType: String,
+    val title: String? = null,
+    val imdbId: String? = null,
     val subtitleUrl: String? = null,
     val audioUrl: String? = null,
     val posterUrl: String? = null

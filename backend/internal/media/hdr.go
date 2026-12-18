@@ -3,18 +3,126 @@ package media
 import (
 	"bytes"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
-// DetectHDRType inspects the primary video stream with ffprobe and classifies its HDR format.
-func DetectHDRType(filePath string) string {
-	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", filePath)
+// ProbeResult holds container and video stream metadata extracted from a single ffprobe pass.
+type ProbeResult struct {
+	HDRType string
+	IMDbID  string
+}
+
+var imdbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)
+
+// ProbeMedia inspects the primary video stream and container tags with ffprobe.
+func ProbeMedia(filePath string) ProbeResult {
+	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_format", filePath)
 	var stdoutBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	if err := cmd.Run(); err != nil {
-		return "Scanning Error"
+		return ProbeResult{HDRType: "Scanning Error"}
 	}
-	return ClassifyProbeOutput(stdoutBuf.String())
+	return ParseProbeOutput(stdoutBuf.String())
+}
+
+// DetectHDRType inspects the primary video stream with ffprobe and classifies its HDR format.
+func DetectHDRType(filePath string) string {
+	return ProbeMedia(filePath).HDRType
+}
+
+// ParseProbeOutput parses raw ffprobe output (containing stream and optional format sections)
+// into HDR classification and an optional IMDb ID extracted from container/stream tags.
+func ParseProbeOutput(raw string) ProbeResult {
+	streamRaw := extractSection(raw, "[STREAM]", "[/STREAM]")
+	if streamRaw == "" {
+		streamRaw = raw
+	}
+	return ProbeResult{
+		HDRType: ClassifyProbeOutput(streamRaw),
+		IMDbID:  ExtractIMDbID(raw),
+	}
+}
+
+// ExtractIMDbID scans ffprobe TAG: lines for an IMDb title identifier (tt<digits>).
+// Format-level tags and tags whose key mentions "imdb" take precedence.
+func ExtractIMDbID(raw string) string {
+	var (
+		formatIMDb string
+		formatAny  string
+		streamIMDb string
+		streamAny  string
+	)
+
+	section := "format"
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch trimmed {
+		case "[STREAM]":
+			section = "stream"
+			continue
+		case "[/STREAM]":
+			section = ""
+			continue
+		case "[FORMAT]":
+			section = "format"
+			continue
+		case "[/FORMAT]":
+			section = ""
+			continue
+		}
+
+		if len(trimmed) < 4 || !strings.EqualFold(trimmed[:4], "TAG:") {
+			continue
+		}
+		rest := trimmed[4:]
+		eqIdx := strings.IndexByte(rest, '=')
+		if eqIdx <= 0 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(rest[:eqIdx]))
+		val := rest[eqIdx+1:]
+
+		match := imdbIDPattern.FindStringSubmatch(val)
+		if len(match) < 2 {
+			continue
+		}
+		id := strings.ToLower(match[1])
+		isIMDbKey := strings.Contains(key, "imdb")
+
+		if section == "stream" {
+			if isIMDbKey && streamIMDb == "" {
+				streamIMDb = id
+			} else if streamAny == "" {
+				streamAny = id
+			}
+		} else {
+			if isIMDbKey && formatIMDb == "" {
+				formatIMDb = id
+			} else if formatAny == "" {
+				formatAny = id
+			}
+		}
+	}
+
+	for _, candidate := range []string{formatIMDb, formatAny, streamIMDb, streamAny} {
+		if candidate != "" {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func extractSection(raw, startMarker, endMarker string) string {
+	start := strings.Index(raw, startMarker)
+	if start == -1 {
+		return ""
+	}
+	sub := raw[start+len(startMarker):]
+	if end := strings.Index(sub, endMarker); end != -1 {
+		return sub[:end]
+	}
+	return sub
 }
 
 // ClassifyProbeOutput parses raw ffprobe stream output into a human-readable HDR label.

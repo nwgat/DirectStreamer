@@ -20,6 +20,8 @@ import (
 // FileItem represents a playable media file and its optional sidecar tracks.
 type FileItem struct {
 	Name        string    `json:"name"`
+	Title       string    `json:"title,omitempty"`
+	IMDbID      string    `json:"imdb_id,omitempty"`
 	URL         string    `json:"url"`
 	SubtitleURL string    `json:"subtitle_url,omitempty"`
 	AudioURL    string    `json:"audio_url,omitempty"`
@@ -97,33 +99,36 @@ func IsFolderHidden(folderName, hiddenList string) bool {
 	return false
 }
 
-// Scanner indexes a media directory, caches HDR metadata, and watches for filesystem changes.
+// Scanner indexes a media directory, caches probe metadata, and watches for filesystem changes.
 type Scanner struct {
 	mediaDir    string
 	hostIP      string
 	hostPort    string
 	cfgStore    *config.Store
 	transcoder  *audio.Transcoder
-	probeFunc   func(string) string
+	probeFunc   func(string) ProbeResult
+	titleLookup func(context.Context, string) string
 	debounceDur time.Duration
 
 	cacheMu     sync.RWMutex
 	cachedJSON  []byte
-	hdrCache    map[string]string
+	probeCache  map[string]ProbeResult
 	rebuildMu   sync.Mutex
 	rebuildTime *time.Timer
 }
 
 // NewScanner constructs a Scanner for mediaDir.
 func NewScanner(mediaDir, hostIP, hostPort string, cfgStore *config.Store) *Scanner {
+	resolver := NewTitleResolver("")
 	return &Scanner{
 		mediaDir:    mediaDir,
 		hostIP:      hostIP,
 		hostPort:    hostPort,
 		cfgStore:    cfgStore,
-		probeFunc:   DetectHDRType,
+		probeFunc:   ProbeMedia,
+		titleLookup: resolver.Resolve,
 		debounceDur: 2 * time.Second,
-		hdrCache:    make(map[string]string),
+		probeCache:  make(map[string]ProbeResult),
 	}
 }
 
@@ -132,8 +137,29 @@ func (s *Scanner) SetTranscoder(t *audio.Transcoder) {
 	s.transcoder = t
 }
 
+// SetTitleResolver attaches a TitleResolver used to look up English titles for IMDb IDs.
+func (s *Scanner) SetTitleResolver(r *TitleResolver) {
+	if r == nil {
+		s.titleLookup = nil
+		return
+	}
+	s.titleLookup = r.Resolve
+}
+
+// SetTitleLookupFunc overrides the IMDb title lookup function (useful for tests).
+func (s *Scanner) SetTitleLookupFunc(fn func(context.Context, string) string) {
+	s.titleLookup = fn
+}
+
 // SetProbeFunc overrides the HDR probing function (useful for tests).
 func (s *Scanner) SetProbeFunc(fn func(string) string) {
+	s.probeFunc = func(path string) ProbeResult {
+		return ProbeResult{HDRType: fn(path)}
+	}
+}
+
+// SetMediaProbeFunc overrides the full media probing function (useful for tests).
+func (s *Scanner) SetMediaProbeFunc(fn func(string) ProbeResult) {
 	s.probeFunc = fn
 }
 
@@ -153,8 +179,8 @@ func (s *Scanner) CachedFilesJSON() []byte {
 func (s *Scanner) HDRTypeFor(relPath string) (string, bool) {
 	s.cacheMu.RLock()
 	defer s.cacheMu.RUnlock()
-	hdr, ok := s.hdrCache[relPath]
-	return hdr, ok
+	res, ok := s.probeCache[relPath]
+	return res.HDRType, ok
 }
 
 // TriggerRebuild schedules a debounced rescan of the media directory.
@@ -169,10 +195,10 @@ func (s *Scanner) TriggerRebuild() {
 	})
 }
 
-// BuildFileList walks mediaDir, detects sidecars and HDR metadata, and refreshes the cache.
+// BuildFileList walks mediaDir, detects sidecars, HDR metadata, and IMDb titles, and refreshes the cache.
 func (s *Scanner) BuildFileList() {
 	var files []FileItem
-	localHDR := make(map[string]string)
+	localProbe := make(map[string]ProbeResult)
 	cfg := s.cfgStore.Get()
 	hideFolders := cfg.HideFolders
 
@@ -217,17 +243,26 @@ func (s *Scanner) BuildFileList() {
 			}
 		}
 
-		hdr := s.resolveHDR(cleanPath, path)
-		localHDR[cleanPath] = hdr
+		probe := s.resolveProbe(cleanPath, path)
+		localProbe[cleanPath] = probe
+
+		var title string
+		if probe.IMDbID != "" && s.titleLookup != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			title = s.titleLookup(ctx, probe.IMDbID)
+			cancel()
+		}
 
 		files = append(files, FileItem{
 			Name:        info.Name(),
+			Title:       title,
+			IMDbID:      probe.IMDbID,
 			URL:         streamURL,
 			SubtitleURL: subURL,
 			AudioURL:    audioURL,
 			PosterURL:   posterURL,
 			Type:        "video",
-			HDRType:     hdr,
+			HDRType:     probe.HDRType,
 			ModTime:     info.ModTime(),
 		})
 		return nil
@@ -250,7 +285,7 @@ func (s *Scanner) BuildFileList() {
 
 	s.cacheMu.Lock()
 	s.cachedJSON = jsonBytes
-	s.hdrCache = localHDR
+	s.probeCache = localProbe
 	s.cacheMu.Unlock()
 
 	log.Println("✅ File list updated successfully.")
@@ -286,12 +321,12 @@ func (s *Scanner) findSidecarURL(relPath, basePathNoExt string, extensions []str
 	return ""
 }
 
-func (s *Scanner) resolveHDR(cleanPath, fullPath string) string {
+func (s *Scanner) resolveProbe(cleanPath, fullPath string) ProbeResult {
 	s.cacheMu.RLock()
-	existing, exists := s.hdrCache[cleanPath]
+	existing, exists := s.probeCache[cleanPath]
 	s.cacheMu.RUnlock()
 
-	if exists && existing != "Scanning Error" {
+	if exists && existing.HDRType != "Scanning Error" {
 		return existing
 	}
 	return s.probeFunc(fullPath)

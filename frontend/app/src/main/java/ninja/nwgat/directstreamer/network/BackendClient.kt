@@ -60,12 +60,17 @@ class BackendClient(
             val posterUrl = obj.optString("poster_url", "").takeIf { it.isNotEmpty() }
                 ?.let { rewriteHost(baseUrl, it) }
 
+            val title = obj.optString("title", "").takeIf { it.isNotEmpty() }
+            val imdbId = obj.optString("imdb_id", "").takeIf { it.isNotEmpty() }
+
             files.add(
                 FileItem(
                     name = obj.getString("name"),
                     url = resolvedUrl,
                     type = obj.getString("type"),
                     hdrType = obj.optString("hdr_type", ""),
+                    title = title,
+                    imdbId = imdbId,
                     subtitleUrl = subUrl,
                     audioUrl = audioUrl,
                     posterUrl = posterUrl

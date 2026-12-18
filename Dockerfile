@@ -91,7 +91,7 @@ WORKDIR /app
 # Install runtime dependencies and libraries required for official ADB
 # Note: tzdata is added here to sync container time with host/env
 # ADDED tini for process management and clean instant shutdowns!
-RUN apk add --no-cache grep jq libgcc gcompat wget unzip tzdata tini
+RUN apk add --no-cache ca-certificates grep jq libgcc gcompat wget unzip tzdata tini
 
 # Download and install official Android SDK platform-tools adb binary
 RUN wget -q https://dl.google.com/android/repository/platform-tools-latest-linux.zip && \
