@@ -321,7 +321,11 @@
 
             const res = await fetch('/api/play_on_tv?' + params.toString());
             if (!res.ok) {
-                alert('Failed to send to TV. Ensure TV is on and the DirectStreamer app is open.');
+                const detail = (await res.text()).trim();
+                const msg = detail
+                    ? 'Failed to send to TV: ' + detail
+                    : 'Failed to send to TV. Ensure TV is on and the DirectStreamer app is open.';
+                alert(msg);
             }
         } catch (e) {
             alert('Network error while communicating with backend.');

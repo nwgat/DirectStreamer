@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -228,10 +229,24 @@ func (s *Server) handlePlayOnTV(w http.ResponseWriter, r *http.Request) {
 	tvEndpoint := fmt.Sprintf("http://%s:8080/play?%s", tvIP, q.Encode())
 	resp, err := s.deps.HTTPClient.Get(tvEndpoint)
 	if err != nil {
-		http.Error(w, "HTTP Error", http.StatusInternalServerError)
+		log.Printf("❌ Play on TV failed (%s): %v", tvIP, err)
+		http.Error(w, fmt.Sprintf("Failed to reach TV at %s:8080: %v", tvIP, err), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		detail := strings.TrimSpace(string(body))
+		if detail != "" {
+			log.Printf("❌ Play on TV returned HTTP %d (%s): %s", resp.StatusCode, tvIP, detail)
+			http.Error(w, fmt.Sprintf("TV returned HTTP %d: %s", resp.StatusCode, detail), http.StatusBadGateway)
+		} else {
+			log.Printf("❌ Play on TV returned HTTP %d (%s)", resp.StatusCode, tvIP)
+			http.Error(w, fmt.Sprintf("TV returned HTTP %d", resp.StatusCode), http.StatusBadGateway)
+		}
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
