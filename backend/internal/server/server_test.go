@@ -184,3 +184,81 @@ func TestHandlePlayOnTV(t *testing.T) {
 		t.Fatalf("unexpected error body: %q", rec.Body.String())
 	}
 }
+
+func TestHandleTVRegister(t *testing.T) {
+	mediaDir := t.TempDir()
+	publicDir := t.TempDir()
+	cfgStore := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	scanner := media.NewScanner(mediaDir, "127.0.0.1", "8282", cfgStore)
+	broadcaster := logging.NewBroadcasterWithWriter(&bytes.Buffer{}, 10)
+
+	restarts := make(chan struct{}, 4)
+	srv := New(Dependencies{
+		ConfigStore: cfgStore,
+		Scanner:     scanner,
+		Broadcaster: broadcaster,
+		MediaDir:    mediaDir,
+		PublicDir:   publicDir,
+		RestartADB: func() {
+			restarts <- struct{}{}
+		},
+	})
+
+	// Reject GET
+	req := httptest.NewRequest(http.MethodGet, "/api/tv/register", nil)
+	req.RemoteAddr = "192.168.1.77:54321"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET, got %d", rec.Code)
+	}
+
+	// Reject loopback
+	req = httptest.NewRequest(http.MethodPost, "/api/tv/register", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for loopback, got %d", rec.Code)
+	}
+
+	// Discover new IP
+	req = httptest.NewRequest(http.MethodPost, "/api/tv/register", nil)
+	req.RemoteAddr = "192.168.1.77:54321"
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for register, got %d: %s", rec.Code, rec.Body.String())
+	}
+	<-restarts
+	if got := cfgStore.Get().TvIP; got != "192.168.1.77" {
+		t.Fatalf("expected tv_ip 192.168.1.77, got %q", got)
+	}
+
+	// Re-registering same IP should not restart ADB again
+	req = httptest.NewRequest(http.MethodPost, "/api/tv/register", nil)
+	req.RemoteAddr = "192.168.1.77:54322"
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for repeat register, got %d", rec.Code)
+	}
+	select {
+	case <-restarts:
+		t.Fatal("expected no ADB restart when tv_ip is unchanged")
+	default:
+	}
+
+	// Changed IP updates config and restarts ADB
+	req = httptest.NewRequest(http.MethodPost, "/api/tv/register", nil)
+	req.RemoteAddr = "192.168.1.88:44444"
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for updated register, got %d", rec.Code)
+	}
+	<-restarts
+	if got := cfgStore.Get().TvIP; got != "192.168.1.88" {
+		t.Fatalf("expected tv_ip 192.168.1.88, got %q", got)
+	}
+}

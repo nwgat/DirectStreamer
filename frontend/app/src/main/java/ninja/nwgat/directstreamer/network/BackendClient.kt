@@ -6,6 +6,7 @@ import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.model.FileItem
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -18,6 +19,22 @@ class BackendClient(
 ) {
     companion object {
         private const val TAG = "BackendClient"
+    }
+
+    fun registerTv(baseUrl: String): Boolean {
+        val url = "${baseUrl.trimEnd('/')}/api/tv/register"
+        val req = Request.Builder()
+            .url(url)
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        return try {
+            httpClient.newCall(req).execute().use { response ->
+                response.isSuccessful
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register TV IP with $baseUrl", e)
+            false
+        }
     }
 
     fun fetchConfig(baseUrl: String) {

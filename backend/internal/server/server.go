@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -76,6 +77,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/files", s.handleFiles)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
+	s.mux.HandleFunc("/api/tv/register", s.handleTVRegister)
 	if s.deps.Relay != nil {
 		s.mux.HandleFunc("/api/local-stream/ws", s.deps.Relay.HandleWS)
 		s.mux.HandleFunc("/api/local-stream/push/", s.deps.Relay.HandlePush)
@@ -251,6 +253,58 @@ func (s *Server) handlePlayOnTV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"success"}`))
+}
+
+func (s *Server) handleTVRegister(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+
+	switch r.Method {
+	case http.MethodOptions:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodPost:
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	tvIP := clientIP(r)
+	parsed := net.ParseIP(tvIP)
+	if parsed == nil || parsed.IsLoopback() || parsed.IsUnspecified() {
+		http.Error(w, "Could not determine valid TV IP", http.StatusBadRequest)
+		return
+	}
+
+	cfg := s.deps.ConfigStore.Get()
+	if cfg.TvIP != tvIP {
+		oldIP := cfg.TvIP
+		cfg.TvIP = tvIP
+		if err := s.deps.ConfigStore.Update(cfg); err != nil {
+			log.Printf("❌ Failed to save auto-discovered TV IP (%s): %v", tvIP, err)
+			http.Error(w, "Failed to save TV IP", http.StatusInternalServerError)
+			return
+		}
+		if oldIP != "" && oldIP != "0.0.0.0" {
+			log.Printf("📺 Auto-discovered TV IP updated: %s -> %s", oldIP, tvIP)
+		} else {
+			log.Printf("📺 Auto-discovered TV IP: %s", tvIP)
+		}
+		go s.deps.RestartADB()
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"status": "success",
+		"tv_ip":  tvIP,
+	})
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return strings.TrimSpace(host)
 }
 
 func defaultRestartADB() {
