@@ -54,8 +54,14 @@ object TvWebServer {
     private fun handleClient(context: Context, client: Socket) {
         client.use { socket ->
             try {
+                socket.soTimeout = 5000
                 val reader = BufferedReader(InputStreamReader(socket.inputStream))
                 val requestLine = reader.readLine() ?: return
+                // Drain request headers so closing the socket does not trigger a TCP RST.
+                while (true) {
+                    val headerLine = reader.readLine() ?: break
+                    if (headerLine.isEmpty()) break
+                }
                 val parts = requestLine.split(" ")
                 if (parts.size < 2 || parts[0] != "GET") {
                     writeResponse(socket, "405 Method Not Allowed", """{"error":"method not allowed"}""")
@@ -88,7 +94,13 @@ object TvWebServer {
             uri.getQueryParameter("audio")?.let { putExtra(PlayerActivity.EXTRA_AUDIO_URL, it) }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        context.startActivity(intent)
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to launch PlayerActivity for $url", e)
+            writeResponse(socket, "500 Internal Server Error", """{"error":"failed to start player"}""")
+            return
+        }
         writeResponse(socket, "200 OK", """{"status":"success"}""")
     }
 
