@@ -119,6 +119,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshDolbyVisionStatus()
         applyViewMode(AppConfig.viewMode, persistLocal = false)
+        val baseUrl = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_BACKEND_URL, BuildConfig.BACKEND_URL) ?: BuildConfig.BACKEND_URL
+        lifecycleScope.launch(Dispatchers.IO) {
+            backendClient.registerTv(baseUrl)
+        }
     }
 
     private fun applyViewMode(mode: String, persistLocal: Boolean) {
@@ -274,6 +279,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchConfigAndFiles(baseUrl: String) {
         lifecycleScope.launch(Dispatchers.IO) {
+            backendClient.registerTv(baseUrl)
             backendClient.fetchConfig(baseUrl)
             val files = backendClient.fetchFiles(baseUrl) ?: return@launch
             withContext(Dispatchers.Main) {
