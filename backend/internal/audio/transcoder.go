@@ -229,8 +229,19 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 		args = append(args, "-strict", "-2")
 	}
 
+	var filters []string
 	if normalizeLoudness(cfg.EncAudioNorm) {
-		args = append(args, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11")
+		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11")
+	}
+
+	ch := strings.TrimSpace(cfg.EncAudioCh)
+	is21 := strings.EqualFold(ch, "2.1")
+	if is21 {
+		filters = append(filters, "aformat=channel_layouts=2.1")
+	}
+
+	if len(filters) > 0 {
+		args = append(args, "-af", strings.Join(filters, ","))
 	}
 
 	bitrate := strings.TrimSpace(cfg.EncAudioBitrate)
@@ -250,8 +261,7 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 		}
 	}
 
-	ch := strings.TrimSpace(cfg.EncAudioCh)
-	if ch != "" && !strings.EqualFold(ch, "auto") {
+	if ch != "" && !strings.EqualFold(ch, "auto") && !is21 {
 		if n, err := strconv.Atoi(ch); err == nil && n > 0 {
 			args = append(args, "-ac", strconv.Itoa(n))
 		}

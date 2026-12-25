@@ -97,12 +97,16 @@
                     <option value="custom">Custom</option>
                     <option value="passthrough">Passthrough (Original Audio)</option>
                     <option value="spdif-2ch-pcm">2.0 SPDIF PCM (FLAC 16-bit, Normalized -14 LUFS)</option>
+                    <option value="flac-21-16-norm">2.1 Stereo + Sub (FLAC 16-bit, Normalized -14 LUFS)</option>
                     <option value="flac-2ch-16">2.0 Lossless Stereo (FLAC 16-bit)</option>
                     <option value="flac-2ch-24">2.0 Hi-Res Stereo (FLAC 24-bit)</option>
+                    <option value="flac-21-16">2.1 Lossless Stereo + Sub (FLAC 16-bit)</option>
+                    <option value="flac-21-24">2.1 Hi-Res Stereo + Sub (FLAC 24-bit)</option>
                     <option value="flac-51-16">5.1 HDMI PCM (FLAC 16-bit)</option>
                     <option value="flac-51-24">5.1 HDMI PCM Hi-Res (FLAC 24-bit)</option>
                     <option value="flac-71-24">7.1 HDMI PCM Hi-Res (FLAC 24-bit)</option>
                     <option value="spdif-2ch-ac3">2.0 SPDIF Dolby Digital (AC3 192k, Normalized -14 LUFS)</option>
+                    <option value="ac3-21">2.1 Dolby Digital + Sub (AC3 256k, Normalized -14 LUFS)</option>
                     <option value="spdif-51-dd">5.1 SPDIF Dolby Digital (AC3 640k)</option>
                     <option value="earc-51-ddp">5.1 HDMI / eARC Dolby Digital+ (E-AC3 640k)</option>
                     <option value="night-2ch-aac">2.0 TV / Night Mode (AAC 192k, Normalized -14 LUFS)</option>
@@ -135,7 +139,7 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="cfg-enc-audio-ch">Audio Channels (e.g. 2, 6, 8, auto)</label>
+                <label for="cfg-enc-audio-ch">Audio Channels (e.g. 2, 2.1, 6, 8, auto)</label>
                 <input type="text" id="cfg-enc-audio-ch" placeholder="6">
             </div>
             <div class="form-group">
