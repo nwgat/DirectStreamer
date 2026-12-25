@@ -29,9 +29,10 @@ type Job struct {
 
 // Transcoder manages background ffmpeg audio transcoding with output verification.
 type Transcoder struct {
-	cacheDir   string
-	onComplete func()
-	workers    int
+	cacheDir    string
+	onComplete  func()
+	workers     int
+	workersFunc func() int
 
 	encodeFunc func(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error
 	verifyFunc func(ctx context.Context, filePath string) error
@@ -49,6 +50,19 @@ func defaultWorkers(numCPU int) int {
 	return numCPU - 1
 }
 
+// ResolveWorkers parses a configured worker count string (e.g. "auto", "", "1", "4").
+// Invalid or non-positive values fall back to defaultWorkers(numCPU).
+func ResolveWorkers(raw string, numCPU int) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "auto") {
+		return defaultWorkers(numCPU)
+	}
+	if n, err := strconv.Atoi(trimmed); err == nil && n > 0 {
+		return n
+	}
+	return defaultWorkers(numCPU)
+}
+
 // NewTranscoder creates a Transcoder storing verified outputs in cacheDir.
 func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
 	t := &Transcoder{
@@ -63,8 +77,31 @@ func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
 	return t
 }
 
+// SetWorkersFunc configures a dynamic function that returns the maximum concurrent jobs.
+func (t *Transcoder) SetWorkersFunc(fn func() int) {
+	t.mu.Lock()
+	t.workersFunc = fn
+	t.mu.Unlock()
+}
+
+func (t *Transcoder) maxWorkers() int {
+	t.mu.Lock()
+	fn := t.workersFunc
+	fallback := t.workers
+	t.mu.Unlock()
+	if fn != nil {
+		if n := fn(); n > 0 {
+			return n
+		}
+	}
+	if fallback > 0 {
+		return fallback
+	}
+	return defaultWorkers(runtime.NumCPU())
+}
+
 // Start cleans stale temporary files and processes transcoding jobs concurrently
-// using a worker pool sized to leave one CPU core free for the system.
+// up to the configured worker limit (defaulting to leaving one CPU core free).
 func (t *Transcoder) Start(ctx context.Context) {
 	if err := os.MkdirAll(t.cacheDir, 0755); err != nil {
 		log.Printf("⚠️ Could not create audio cache dir %s: %v", t.cacheDir, err)
@@ -72,28 +109,41 @@ func (t *Transcoder) Start(ctx context.Context) {
 	}
 	t.cleanStaleTempFiles()
 
-	numWorkers := t.workers
-	if numWorkers < 1 {
-		numWorkers = defaultWorkers(runtime.NumCPU())
-	}
-	log.Printf("🎵 Audio transcoder started with %d worker(s) (%d CPU core(s) detected)", numWorkers, runtime.NumCPU())
+	log.Printf("🎵 Audio transcoder started with %d worker(s) (%d CPU core(s) detected)", t.maxWorkers(), runtime.NumCPU())
 
+	doneCh := make(chan struct{}, 256)
+	active := 0
 	var wg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case job := <-t.queue:
-					t.processJob(ctx, job)
-				}
+
+	for {
+		for active >= t.maxWorkers() {
+			select {
+			case <-ctx.Done():
+				wg.Wait()
+				return
+			case <-doneCh:
+				active--
 			}
-		}()
+		}
+
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case <-doneCh:
+			active--
+		case job := <-t.queue:
+			active++
+			wg.Add(1)
+			go func(j Job) {
+				defer func() {
+					doneCh <- struct{}{}
+					wg.Done()
+				}()
+				t.processJob(ctx, j)
+			}(job)
+		}
 	}
-	wg.Wait()
 }
 
 func (t *Transcoder) cleanStaleTempFiles() {

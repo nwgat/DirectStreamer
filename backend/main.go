@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -38,6 +39,9 @@ func main() {
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
 	scanner.SetTitleResolver(media.NewTitleResolver(imdbCachePath))
 	transcoder := audio.NewTranscoder(audioCacheDir, scanner.TriggerRebuild)
+	transcoder.SetWorkersFunc(func() int {
+		return audio.ResolveWorkers(cfgStore.Get().EncAudioWorkers, runtime.NumCPU())
+	})
 	scanner.SetTranscoder(transcoder)
 	hdmiMonitor := webos.NewMonitor(cfgStore, webosKeyFile)
 	relayHub := relay.NewHub(hostIP, port)

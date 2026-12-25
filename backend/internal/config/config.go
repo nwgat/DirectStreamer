@@ -30,6 +30,7 @@ type AppConfig struct {
 	EncAudioBitdepth string `json:"enc_audio_bitdepth"`
 	EncAudioCh       string `json:"enc_audio_ch"`
 	EncAudioNorm     string `json:"enc_audio_norm"`
+	EncAudioWorkers  string `json:"enc_audio_workers"`
 	ViewMode         string `json:"view_mode"`
 }
 
@@ -53,6 +54,7 @@ func Default() AppConfig {
 		EncAudioBitdepth: "16",
 		EncAudioCh:       "6",
 		EncAudioNorm:     "no",
+		EncAudioWorkers:  "auto",
 		ViewMode:         "list",
 	}
 }
