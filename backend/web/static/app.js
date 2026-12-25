@@ -239,12 +239,16 @@
     const AUDIO_PRESETS = {
         passthrough: { enc_audio: 'no' },
         'spdif-2ch-pcm': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' },
+        'flac-21-16-norm': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2.1', enc_audio_norm: 'yes' },
         'flac-2ch-16': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'no' },
         'flac-2ch-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '2', enc_audio_norm: 'no' },
+        'flac-21-16': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2.1', enc_audio_norm: 'no' },
+        'flac-21-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '2.1', enc_audio_norm: 'no' },
         'flac-51-16': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
         'flac-51-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '6', enc_audio_norm: 'no' },
         'flac-71-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '8', enc_audio_norm: 'no' },
         'spdif-2ch-ac3': { enc_audio: 'yes', enc_audio_codec: 'ac3', enc_audio_bitrate: '192k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' },
+        'ac3-21': { enc_audio: 'yes', enc_audio_codec: 'ac3', enc_audio_bitrate: '256k', enc_audio_bitdepth: '16', enc_audio_ch: '2.1', enc_audio_norm: 'yes' },
         'spdif-51-dd': { enc_audio: 'yes', enc_audio_codec: 'ac3', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
         'earc-51-ddp': { enc_audio: 'yes', enc_audio_codec: 'eac3', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
         'night-2ch-aac': { enc_audio: 'yes', enc_audio_codec: 'aac', enc_audio_bitrate: '192k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' }
