@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type Job struct {
 type Transcoder struct {
 	cacheDir   string
 	onComplete func()
+	workers    int
 
 	encodeFunc func(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error
 	verifyFunc func(ctx context.Context, filePath string) error
@@ -39,11 +41,20 @@ type Transcoder struct {
 	queue    chan Job
 }
 
+// defaultWorkers returns numCPU - 1, clamped to at least 1 so one core stays free for the system.
+func defaultWorkers(numCPU int) int {
+	if numCPU <= 1 {
+		return 1
+	}
+	return numCPU - 1
+}
+
 // NewTranscoder creates a Transcoder storing verified outputs in cacheDir.
 func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
 	t := &Transcoder{
 		cacheDir:   cacheDir,
 		onComplete: onComplete,
+		workers:    defaultWorkers(runtime.NumCPU()),
 		inFlight:   make(map[string]struct{}),
 		queue:      make(chan Job, 256),
 	}
@@ -52,7 +63,8 @@ func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
 	return t
 }
 
-// Start cleans stale temporary files and processes transcoding jobs sequentially until ctx is canceled.
+// Start cleans stale temporary files and processes transcoding jobs concurrently
+// using a worker pool sized to leave one CPU core free for the system.
 func (t *Transcoder) Start(ctx context.Context) {
 	if err := os.MkdirAll(t.cacheDir, 0755); err != nil {
 		log.Printf("⚠️ Could not create audio cache dir %s: %v", t.cacheDir, err)
@@ -60,14 +72,28 @@ func (t *Transcoder) Start(ctx context.Context) {
 	}
 	t.cleanStaleTempFiles()
 
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case job := <-t.queue:
-			t.processJob(ctx, job)
-		}
+	numWorkers := t.workers
+	if numWorkers < 1 {
+		numWorkers = defaultWorkers(runtime.NumCPU())
 	}
+	log.Printf("🎵 Audio transcoder started with %d worker(s) (%d CPU core(s) detected)", numWorkers, runtime.NumCPU())
+
+	var wg sync.WaitGroup
+	for i := 0; i < numWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case job := <-t.queue:
+					t.processJob(ctx, job)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (t *Transcoder) cleanStaleTempFiles() {

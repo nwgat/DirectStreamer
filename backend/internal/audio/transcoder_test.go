@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,3 +172,81 @@ func TestTranscoderVerifySuccessAndRejectCorrupt(t *testing.T) {
 		t.Fatalf("expected verified audio file to be cached")
 	}
 }
+
+func TestDefaultWorkers(t *testing.T) {
+	cases := []struct {
+		cpus int
+		want int
+	}{
+		{0, 1},
+		{1, 1},
+		{2, 1},
+		{4, 3},
+		{8, 7},
+	}
+	for _, tc := range cases {
+		if got := defaultWorkers(tc.cpus); got != tc.want {
+			t.Fatalf("defaultWorkers(%d) = %d, want %d", tc.cpus, got, tc.want)
+		}
+	}
+}
+
+func TestTranscoderRunsJobsConcurrently(t *testing.T) {
+	cacheDir := t.TempDir()
+	mediaDir := t.TempDir()
+	cfg := config.Default()
+	cfg.EncAudio = "yes"
+
+	var active int32
+	var maxActive int32
+	done := make(chan struct{}, 2)
+
+	tr := NewTranscoder(cacheDir, func() {
+		done <- struct{}{}
+	})
+	tr.workers = 2
+	tr.encodeFunc = func(ctx context.Context, in, out string, c config.AppConfig) error {
+		cur := atomic.AddInt32(&active, 1)
+		for {
+			prev := atomic.LoadInt32(&maxActive)
+			if cur <= prev || atomic.CompareAndSwapInt32(&maxActive, prev, cur) {
+				break
+			}
+		}
+		time.Sleep(80 * time.Millisecond)
+		atomic.AddInt32(&active, -1)
+		return os.WriteFile(out, []byte("ok"), 0644)
+	}
+	tr.verifyFunc = func(ctx context.Context, filePath string) error {
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go tr.Start(ctx)
+
+	for _, name := range []string{"a.mkv", "b.mkv"} {
+		p := filepath.Join(mediaDir, name)
+		if err := os.WriteFile(p, []byte("video"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr.Enqueue(p, name, info, cfg)
+	}
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for concurrent transcode jobs")
+		}
+	}
+
+	if got := atomic.LoadInt32(&maxActive); got < 2 {
+		t.Fatalf("expected at least 2 concurrent jobs, got maxActive=%d", got)
+	}
+}
+
