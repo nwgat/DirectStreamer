@@ -33,8 +33,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "app_prefs"
+        private const val PREFS_FILES_CACHE = "files_cache"
         private const val KEY_BACKEND_URL = "backend_url"
         private const val KEY_VIEW_MODE = "view_mode"
+        private const val KEY_FILES_CACHE_PREFIX = "files_"
         private const val COLOR_DV_OK = "#2ECC71"
         private const val COLOR_DV_WARN = "#F59E0B"
         private const val COLOR_DV_OFF = "#EF4444"
@@ -277,11 +279,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun cacheKey(baseUrl: String): String =
+        KEY_FILES_CACHE_PREFIX + baseUrl.trimEnd('/')
+
+    private fun saveCachedFiles(baseUrl: String, rawJson: String) {
+        getSharedPreferences(PREFS_FILES_CACHE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(cacheKey(baseUrl), rawJson)
+            .apply()
+    }
+
+    private fun loadCachedFiles(baseUrl: String): List<FileItem>? {
+        val rawJson = getSharedPreferences(PREFS_FILES_CACHE, Context.MODE_PRIVATE)
+            .getString(cacheKey(baseUrl), null) ?: return null
+        return backendClient.parseFileItems(baseUrl, rawJson)
+    }
+
     private fun fetchConfigAndFiles(baseUrl: String) {
+        val freshLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        // Show cached file list immediately while fresh data loads in the background.
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cached = loadCachedFiles(baseUrl) ?: return@launch
+            withContext(Dispatchers.Main) {
+                if (!freshLoaded.get()) {
+                    adapter.submitList(cached)
+                }
+            }
+        }
+
+        // Run registration, config, and file list fetches concurrently so startup is not blocked.
         lifecycleScope.launch(Dispatchers.IO) {
             backendClient.registerTv(baseUrl)
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
             backendClient.fetchConfig(baseUrl)
-            val files = backendClient.fetchFiles(baseUrl) ?: return@launch
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val rawJson = backendClient.fetchFilesJson(baseUrl) ?: return@launch
+            val files = backendClient.parseFileItems(baseUrl, rawJson) ?: return@launch
+            saveCachedFiles(baseUrl, rawJson)
+            freshLoaded.set(true)
             withContext(Dispatchers.Main) {
                 adapter.submitList(files)
             }
