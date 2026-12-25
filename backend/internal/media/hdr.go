@@ -2,10 +2,14 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
+
+const ffprobeTimeout = 30 * time.Second
 
 // ProbeResult holds container and video stream metadata extracted from a single ffprobe pass.
 type ProbeResult struct {
@@ -17,7 +21,10 @@ var imdbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)
 
 // ProbeMedia inspects the primary video stream and container tags with ffprobe.
 func ProbeMedia(filePath string) ProbeResult {
-	cmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "V:0", "-show_streams", "-show_format", filePath)
+	ctx, cancel := context.WithTimeout(context.Background(), ffprobeTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "V:0", "-show_streams", "-show_format", filePath)
 	var stdoutBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	if err := cmd.Run(); err != nil {
@@ -35,7 +42,11 @@ func ProbeMedia(filePath string) ProbeResult {
 // probeFirstFrameHDR decodes the first video frame's color metadata and side data
 // to detect HDR10/HLG/DV signaling that is present only in bitstream VUI/SEI.
 func probeFirstFrameHDR(filePath string) string {
-	cmd := exec.Command(
+	ctx, cancel := context.WithTimeout(context.Background(), ffprobeTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(
+		ctx,
 		"ffprobe",
 		"-v", "error",
 		"-select_streams", "V:0",

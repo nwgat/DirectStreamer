@@ -63,6 +63,7 @@ func (m *Monitor) connectAndWatch(parentCtx context.Context, tvIP string) {
 	u := url.URL{Scheme: "wss", Host: fmt.Sprintf("%s:3001", tvIP), Path: "/"}
 
 	dialer := *websocket.DefaultDialer
+	dialer.HandshakeTimeout = 10 * time.Second
 	dialer.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	conn, _, err := dialer.DialContext(parentCtx, u.String(), nil)
 	if err != nil {
@@ -79,8 +80,11 @@ func (m *Monitor) connectAndWatch(parentCtx context.Context, tvIP string) {
 	writeJSON := func(v any) error {
 		writeMu.Lock()
 		defer writeMu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		return conn.WriteJSON(v)
 	}
+
+	readTimeout := 60 * time.Second
 
 	registerPayload := map[string]any{
 		"forcePairing": false,
@@ -109,12 +113,14 @@ func (m *Monitor) connectAndWatch(parentCtx context.Context, tvIP string) {
 
 	var lastFormat string
 	for {
+		_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
 		var msg message
 		if err := conn.ReadJSON(&msg); err != nil {
 			return
 		}
 
 		if msg.ID == "register_0" && msg.Type == "registered" {
+			readTimeout = 15 * time.Second
 			var responsePayload map[string]any
 			if err := json.Unmarshal(msg.Payload, &responsePayload); err == nil {
 				if key, ok := responsePayload["client-key"].(string); ok && key != "" {
@@ -131,13 +137,16 @@ func (m *Monitor) connectAndWatch(parentCtx context.Context, tvIP string) {
 						return
 					case <-ticker.C:
 						if err := writeJSON(pictureModeReq); err != nil {
+							_ = conn.Close()
 							return
 						}
 					}
 				}
 			}()
 
-			_ = writeJSON(pictureModeReq)
+			if err := writeJSON(pictureModeReq); err != nil {
+				return
+			}
 		} else if msg.ID == "register_0" && msg.Type == "error" {
 			return
 		}
