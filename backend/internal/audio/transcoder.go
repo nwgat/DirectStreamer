@@ -91,7 +91,11 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 		strings.TrimSpace(cfg.EncAudioBitdepth),
 		strings.TrimSpace(cfg.EncAudioCh),
 	)
-	sum := sha256.Sum256([]byte(key))
+	sumKey := key
+	if normalizeLoudness(cfg.EncAudioNorm) {
+		sumKey += "|norm=yes"
+	}
+	sum := sha256.Sum256([]byte(sumKey))
 	return hex.EncodeToString(sum[:8]) + "." + codec + ".mka"
 }
 
@@ -157,12 +161,13 @@ func (t *Transcoder) processJob(ctx context.Context, job Job) {
 	tmpPath := strings.TrimSuffix(finalPath, ".mka") + ".tmp.mka"
 	_ = os.Remove(tmpPath)
 
-	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s)",
+	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%t)",
 		job.CleanPath,
 		normalizeCodec(job.Cfg.EncAudioCodec),
 		job.Cfg.EncAudioBitrate,
 		job.Cfg.EncAudioBitdepth,
 		job.Cfg.EncAudioCh,
+		normalizeLoudness(job.Cfg.EncAudioNorm),
 	)
 
 	if err := t.encodeFunc(ctx, job.InputPath, tmpPath, job.Cfg); err != nil {
@@ -204,6 +209,10 @@ func normalizeCodec(raw string) string {
 	}
 }
 
+func normalizeLoudness(raw string) bool {
+	return strings.EqualFold(strings.TrimSpace(raw), "yes")
+}
+
 // BuildFFmpegArgs constructs the ffmpeg command arguments for transcoding the primary audio track.
 func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []string {
 	codec := normalizeCodec(cfg.EncAudioCodec)
@@ -218,6 +227,10 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 
 	if codec == "opus" {
 		args = append(args, "-strict", "-2")
+	}
+
+	if normalizeLoudness(cfg.EncAudioNorm) {
+		args = append(args, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11")
 	}
 
 	bitrate := strings.TrimSpace(cfg.EncAudioBitrate)

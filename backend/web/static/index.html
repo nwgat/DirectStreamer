@@ -92,6 +92,23 @@
                 <input type="text" id="cfg-hdmi-check-ip">
             </div>
             <div class="form-group">
+                <label for="cfg-audio-preset">Audio Preset (Quick Setup)</label>
+                <select id="cfg-audio-preset">
+                    <option value="custom">Custom</option>
+                    <option value="passthrough">Passthrough (Original Audio)</option>
+                    <option value="spdif-2ch-pcm">2.0 SPDIF PCM (FLAC 16-bit, Normalized -14 LUFS)</option>
+                    <option value="flac-2ch-16">2.0 Lossless Stereo (FLAC 16-bit)</option>
+                    <option value="flac-2ch-24">2.0 Hi-Res Stereo (FLAC 24-bit)</option>
+                    <option value="flac-51-16">5.1 HDMI PCM (FLAC 16-bit)</option>
+                    <option value="flac-51-24">5.1 HDMI PCM Hi-Res (FLAC 24-bit)</option>
+                    <option value="flac-71-24">7.1 HDMI PCM Hi-Res (FLAC 24-bit)</option>
+                    <option value="spdif-2ch-ac3">2.0 SPDIF Dolby Digital (AC3 192k, Normalized -14 LUFS)</option>
+                    <option value="spdif-51-dd">5.1 SPDIF Dolby Digital (AC3 640k)</option>
+                    <option value="earc-51-ddp">5.1 HDMI / eARC Dolby Digital+ (E-AC3 640k)</option>
+                    <option value="night-2ch-aac">2.0 TV / Night Mode (AAC 192k, Normalized -14 LUFS)</option>
+                </select>
+            </div>
+            <div class="form-group">
                 <label for="cfg-enc-audio">Transcode Audio on Start (FFmpeg)</label>
                 <select id="cfg-enc-audio"><option value="no">no</option><option value="yes">yes</option></select>
             </div>
@@ -120,6 +137,10 @@
             <div class="form-group">
                 <label for="cfg-enc-audio-ch">Audio Channels (e.g. 2, 6, 8, auto)</label>
                 <input type="text" id="cfg-enc-audio-ch" placeholder="6">
+            </div>
+            <div class="form-group">
+                <label for="cfg-enc-audio-norm">Normalize Audio Loudness (YouTube Level -14 LUFS)</label>
+                <select id="cfg-enc-audio-norm"><option value="no">no</option><option value="yes">yes</option></select>
             </div>
             <div class="form-group">
                 <label for="cfg-view-mode">View Mode (TV &amp; WebUI)</label>

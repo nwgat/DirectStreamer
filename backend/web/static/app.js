@@ -236,6 +236,52 @@
         renderFiles(filtered);
     }
 
+    const AUDIO_PRESETS = {
+        passthrough: { enc_audio: 'no' },
+        'spdif-2ch-pcm': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' },
+        'flac-2ch-16': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'no' },
+        'flac-2ch-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '2', enc_audio_norm: 'no' },
+        'flac-51-16': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
+        'flac-51-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '6', enc_audio_norm: 'no' },
+        'flac-71-24': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '24', enc_audio_ch: '8', enc_audio_norm: 'no' },
+        'spdif-2ch-ac3': { enc_audio: 'yes', enc_audio_codec: 'ac3', enc_audio_bitrate: '192k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' },
+        'spdif-51-dd': { enc_audio: 'yes', enc_audio_codec: 'ac3', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
+        'earc-51-ddp': { enc_audio: 'yes', enc_audio_codec: 'eac3', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '6', enc_audio_norm: 'no' },
+        'night-2ch-aac': { enc_audio: 'yes', enc_audio_codec: 'aac', enc_audio_bitrate: '192k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' }
+    };
+
+    function detectAudioPreset() {
+        const encAudio = document.getElementById('cfg-enc-audio').value;
+        if (encAudio === 'no') return 'passthrough';
+        const codec = document.getElementById('cfg-enc-audio-codec').value;
+        const bitrate = document.getElementById('cfg-enc-audio-bitrate').value.trim();
+        const bitdepth = document.getElementById('cfg-enc-audio-bitdepth').value;
+        const ch = document.getElementById('cfg-enc-audio-ch').value.trim();
+        const norm = document.getElementById('cfg-enc-audio-norm').value;
+
+        for (const [name, p] of Object.entries(AUDIO_PRESETS)) {
+            if (p.enc_audio !== encAudio) continue;
+            if (p.enc_audio_codec !== codec || p.enc_audio_ch !== ch || p.enc_audio_norm !== norm) continue;
+            if (codec === 'flac') {
+                if (p.enc_audio_bitdepth === bitdepth) return name;
+            } else if (p.enc_audio_bitrate === bitrate) {
+                return name;
+            }
+        }
+        return 'custom';
+    }
+
+    function applyAudioPreset(name) {
+        const p = AUDIO_PRESETS[name];
+        if (!p) return;
+        document.getElementById('cfg-enc-audio').value = p.enc_audio;
+        if (p.enc_audio_codec) document.getElementById('cfg-enc-audio-codec').value = p.enc_audio_codec;
+        if (p.enc_audio_bitrate) document.getElementById('cfg-enc-audio-bitrate').value = p.enc_audio_bitrate;
+        if (p.enc_audio_bitdepth) document.getElementById('cfg-enc-audio-bitdepth').value = p.enc_audio_bitdepth;
+        if (p.enc_audio_ch) document.getElementById('cfg-enc-audio-ch').value = p.enc_audio_ch;
+        if (p.enc_audio_norm) document.getElementById('cfg-enc-audio-norm').value = p.enc_audio_norm;
+    }
+
     async function loadSettings() {
         try {
             const res = await fetch('/api/config');
@@ -258,6 +304,8 @@
             document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
             document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
+            document.getElementById('cfg-enc-audio-norm').value = data.enc_audio_norm || 'no';
+            document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
         } catch (e) {
             alert('Failed to load settings.');
@@ -285,6 +333,7 @@
             enc_audio_bitrate: document.getElementById('cfg-enc-audio-bitrate').value.trim(),
             enc_audio_bitdepth: document.getElementById('cfg-enc-audio-bitdepth').value,
             enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim(),
+            enc_audio_norm: document.getElementById('cfg-enc-audio-norm').value,
             view_mode: document.getElementById('cfg-view-mode').value
         };
 
@@ -516,6 +565,20 @@
         }
     }, { passive: false });
     document.getElementById('config-form').addEventListener('submit', saveSettings);
+    document.getElementById('cfg-audio-preset').addEventListener('change', e => {
+        if (e.target.value !== 'custom') {
+            applyAudioPreset(e.target.value);
+        }
+    });
+    ['cfg-enc-audio', 'cfg-enc-audio-codec', 'cfg-enc-audio-bitrate', 'cfg-enc-audio-bitdepth', 'cfg-enc-audio-ch', 'cfg-enc-audio-norm'].forEach(id => {
+        const el = document.getElementById(id);
+        el.addEventListener('input', () => {
+            document.getElementById('cfg-audio-preset').value = detectAudioPreset();
+        });
+        el.addEventListener('change', () => {
+            document.getElementById('cfg-audio-preset').value = detectAudioPreset();
+        });
+    });
     document.getElementById('close-modal').addEventListener('click', closePlayerModal);
 
     document.getElementById('btn-play-url-browser').addEventListener('click', () => {
