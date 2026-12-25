@@ -154,6 +154,11 @@ func (h *Handler) logPlaybackStart(reqPath, remoteAddr string) {
 	if h.cfgStore.Get().Fallback == "yes" && strings.Contains(hdrType, "Profile 7") {
 		log.Printf("   ⚠️ [FALLBACK TRIGGERED] Dolby Vision Profile 7 detected. Instructing TV to fallback to HDR10.")
 	}
+	if !media.IsSidecarFile(reqPath) && h.cfgStore.Get().EncAudio == "ondemand" {
+		if _, ready, ok := h.scanner.EnqueueAudio(reqPath); ok && !ready {
+			log.Printf("   🎵 [ON-DEMAND] Queued audio transcode for %s", reqPath)
+		}
+	}
 }
 
 // ContentTypeForPath returns the appropriate MIME type for a media or sidecar file.
