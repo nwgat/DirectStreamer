@@ -120,22 +120,36 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	s.deps.Broadcaster.Register(ch)
 	defer s.deps.Broadcaster.Unregister(ch)
 
-	fmt.Fprintf(w, "data: [DirectStreamer] Connected to server log stream...\n\n")
+	if _, err := fmt.Fprintf(w, "data: [DirectStreamer] Connected to server log stream...\n\n"); err != nil {
+		return
+	}
 	flusher.Flush()
+
+	keepalive := time.NewTicker(30 * time.Second)
+	defer keepalive.Stop()
 
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-keepalive.C:
+			if _, err := fmt.Fprintf(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		case msg, open := <-ch:
 			if !open {
 				return
 			}
 			msg = strings.TrimSpace(msg)
 			for _, line := range strings.Split(msg, "\n") {
-				fmt.Fprintf(w, "data: %s\n", line)
+				if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
+					return
+				}
 			}
-			fmt.Fprintf(w, "\n")
+			if _, err := fmt.Fprintf(w, "\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}

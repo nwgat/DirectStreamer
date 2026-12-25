@@ -113,6 +113,7 @@ type Scanner struct {
 	cacheMu     sync.RWMutex
 	cachedJSON  []byte
 	probeCache  map[string]ProbeResult
+	scanMu      sync.Mutex
 	rebuildMu   sync.Mutex
 	rebuildTime *time.Timer
 }
@@ -197,6 +198,9 @@ func (s *Scanner) TriggerRebuild() {
 
 // BuildFileList walks mediaDir, detects sidecars, HDR metadata, and IMDb titles, and refreshes the cache.
 func (s *Scanner) BuildFileList() {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+
 	var files []FileItem
 	localProbe := make(map[string]ProbeResult)
 	cfg := s.cfgStore.Get()
