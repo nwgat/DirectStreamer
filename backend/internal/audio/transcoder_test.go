@@ -84,6 +84,28 @@ func TestBuildFFmpegArgs(t *testing.T) {
 	if CacheFileName("movie.mkv", 100, 200, normCfg) == CacheFileName("movie.mkv", 100, 200, noNormCfg) {
 		t.Fatalf("expected distinct cache filename when enc_audio_norm is enabled")
 	}
+
+	subCfg := config.AppConfig{
+		EncAudioCodec:    "flac",
+		EncAudioBitrate:  "640k",
+		EncAudioBitdepth: "16",
+		EncAudioCh:       "2.1",
+		EncAudioNorm:     "yes",
+	}
+	gotSub := BuildFFmpegArgs("/media/movie.mkv", "/cache/out.tmp.mka", subCfg)
+	wantSub := []string{
+		"-y", "-v", "error",
+		"-i", "/media/movie.mkv",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-c:a", "flac",
+		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aformat=channel_layouts=2.1",
+		"-sample_fmt", "s16",
+		"-f", "matroska", "/cache/out.tmp.mka",
+	}
+	if !reflect.DeepEqual(gotSub, wantSub) {
+		t.Fatalf("2.1 loudnorm args mismatch:\ngot:  %v\nwant: %v", gotSub, wantSub)
+	}
 }
 
 func TestTranscoderVerifySuccessAndRejectCorrupt(t *testing.T) {
