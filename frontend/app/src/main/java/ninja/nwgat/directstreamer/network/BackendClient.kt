@@ -51,16 +51,29 @@ class BackendClient(
         }
     }
 
-    fun fetchFiles(baseUrl: String): List<FileItem>? {
-        val req = Request.Builder().url("$baseUrl/api/files").build()
+    fun fetchFilesJson(baseUrl: String): String? {
+        val req = Request.Builder().url("${baseUrl.trimEnd('/')}/api/files").build()
         return try {
             httpClient.newCall(req).execute().use { response ->
                 if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
-                parseFileItems(baseUrl, JSONArray(body))
+                response.body?.string()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to fetch files from $baseUrl", e)
+            null
+        }
+    }
+
+    fun fetchFiles(baseUrl: String): List<FileItem>? {
+        val rawJson = fetchFilesJson(baseUrl) ?: return null
+        return parseFileItems(baseUrl, rawJson)
+    }
+
+    fun parseFileItems(baseUrl: String, rawJson: String): List<FileItem>? {
+        return try {
+            parseFileItems(baseUrl, JSONArray(rawJson))
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse cached/remote files JSON", e)
             null
         }
     }
