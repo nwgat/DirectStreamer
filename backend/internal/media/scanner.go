@@ -138,6 +138,34 @@ func (s *Scanner) SetTranscoder(t *audio.Transcoder) {
 	s.transcoder = t
 }
 
+// EnqueueAudio checks cache or schedules a single media file for audio transcoding.
+// It returns (audioURL, ready, ok). ok is false if transcoding is unavailable or the file is invalid.
+func (s *Scanner) EnqueueAudio(relPath string) (string, bool, bool) {
+	if s.transcoder == nil {
+		return "", false, false
+	}
+	cleaned := filepath.Clean(relPath)
+	if cleaned == "." || cleaned == string(filepath.Separator) || strings.HasPrefix(cleaned, "..") {
+		return "", false, false
+	}
+	fullPath := filepath.Join(s.mediaDir, cleaned)
+	rel, err := filepath.Rel(s.mediaDir, fullPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false, false
+	}
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() {
+		return "", false, false
+	}
+	cleanPath := filepath.ToSlash(rel)
+	cfg := s.cfgStore.Get()
+	if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
+		return s.buildAudioCacheURL(cacheName), true, true
+	}
+	s.transcoder.Enqueue(fullPath, cleanPath, info, cfg)
+	return "", false, true
+}
+
 // SetTitleResolver attaches a TitleResolver used to look up English titles for IMDb IDs.
 func (s *Scanner) SetTitleResolver(r *TitleResolver) {
 	if r == nil {
@@ -239,10 +267,10 @@ func (s *Scanner) BuildFileList() {
 		audioURL := s.findSidecarURL(relPath, basePathNoExt, ExternalAudioExtensions)
 		posterURL := s.findSidecarURL(relPath, basePathNoExt, posterLookupExtensions)
 
-		if audioURL == "" && cfg.EncAudio == "yes" && s.transcoder != nil {
+		if audioURL == "" && (cfg.EncAudio == "yes" || cfg.EncAudio == "ondemand") && s.transcoder != nil {
 			if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
 				audioURL = s.buildAudioCacheURL(cacheName)
-			} else {
+			} else if cfg.EncAudio == "yes" {
 				s.transcoder.Enqueue(path, cleanPath, info, cfg)
 			}
 		}

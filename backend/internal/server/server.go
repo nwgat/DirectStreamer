@@ -76,6 +76,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/logs", s.handleLogs)
 	s.mux.HandleFunc("/api/files", s.handleFiles)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
+	s.mux.HandleFunc("/api/audio/encode", s.handleAudioEncode)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
 	s.mux.HandleFunc("/api/tv/register", s.handleTVRegister)
 	if s.deps.Relay != nil {
@@ -213,6 +214,58 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 		return
 	}
 	resp.Body.Close()
+}
+
+func (s *Server) handleAudioEncode(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Content-Type", "application/json")
+
+	switch r.Method {
+	case http.MethodOptions:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodPost:
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if s.deps.ConfigStore.Get().EncAudio == "no" {
+		http.Error(w, "Audio transcoding is disabled (set enc_audio to ondemand or yes)", http.StatusBadRequest)
+		return
+	}
+
+	relPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if relPath == "" {
+		rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+		if rawURL != "" {
+			if parsed, err := url.Parse(rawURL); err == nil {
+				relPath = strings.TrimPrefix(parsed.Path, "/stream/")
+			}
+		}
+	}
+	if relPath == "" {
+		http.Error(w, "Missing path or url parameter", http.StatusBadRequest)
+		return
+	}
+
+	audioURL, ready, ok := s.deps.Scanner.EnqueueAudio(relPath)
+	if !ok {
+		http.Error(w, "File not found or transcoder unavailable", http.StatusNotFound)
+		return
+	}
+
+	status := "queued"
+	if ready {
+		status = "ready"
+	} else {
+		log.Printf("🎵 [ON-DEMAND] Queued audio transcode for %s", relPath)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"status":    status,
+		"audio_url": audioURL,
+	})
 }
 
 func (s *Server) handlePlayOnTV(w http.ResponseWriter, r *http.Request) {

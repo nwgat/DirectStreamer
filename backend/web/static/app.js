@@ -57,9 +57,45 @@
         return span;
     }
 
+    let currentEncAudio = 'no';
+
+    async function encodeAudioOnDemand(file, btn) {
+        btn.disabled = true;
+        btn.textContent = 'Queueing…';
+        try {
+            const res = await fetch('/api/audio/encode?url=' + encodeURIComponent(file.url), {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                const msg = await res.text();
+                throw new Error(msg.trim() || ('HTTP ' + res.status));
+            }
+            const data = await res.json();
+            if (data.status === 'ready') {
+                btn.textContent = 'Ready';
+                loadFiles();
+            } else {
+                btn.textContent = 'Queued';
+            }
+        } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '🎵 Encode';
+            alert('Failed to queue audio transcode: ' + err.message);
+        }
+    }
+
     function createActionButtons(file) {
         const actions = document.createElement('div');
         actions.className = 'actions';
+
+        if (!file.audio_url && (currentEncAudio === 'ondemand' || currentEncAudio === 'yes')) {
+            const encBtn = document.createElement('button');
+            encBtn.type = 'button';
+            encBtn.className = 'btn-browser';
+            encBtn.textContent = '🎵 Encode';
+            encBtn.addEventListener('click', () => encodeAudioOnDemand(file, encBtn));
+            actions.appendChild(encBtn);
+        }
 
         const browserBtn = document.createElement('button');
         browserBtn.type = 'button';
@@ -304,6 +340,7 @@
             document.getElementById('cfg-hdmi-check').value = data.hdmi_check || 'no';
             document.getElementById('cfg-hdmi-check-ip').value = data.hdmi_check_ip || '';
             document.getElementById('cfg-enc-audio').value = data.enc_audio || 'no';
+            currentEncAudio = data.enc_audio || 'no';
             document.getElementById('cfg-enc-audio-codec').value = data.enc_audio_codec || 'eac3';
             document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
@@ -350,7 +387,9 @@
                 body: JSON.stringify(payload)
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
+            currentEncAudio = payload.enc_audio;
             setViewMode(payload.view_mode, true);
+            applySearchFilter();
             alert('Settings saved successfully! ADB Manager is restarting automatically.');
         } catch (err) {
             alert('Failed to save settings.');
@@ -603,13 +642,16 @@
 
     async function initViewMode() {
         updateViewModeButton();
-        if (localStorage.getItem('ds_view_mode')) return;
+        const hasLocalViewMode = Boolean(localStorage.getItem('ds_view_mode'));
         try {
             const res = await fetch('/api/config');
             if (!res.ok) return;
             const data = await res.json();
-            if (data.view_mode === 'poster' || data.view_mode === 'list') {
+            currentEncAudio = data.enc_audio || 'no';
+            if (!hasLocalViewMode && (data.view_mode === 'poster' || data.view_mode === 'list')) {
                 setViewMode(data.view_mode, false);
+            } else if (allFiles.length > 0) {
+                applySearchFilter();
             }
         } catch (e) {
         }
