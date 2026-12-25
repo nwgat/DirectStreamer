@@ -265,3 +265,26 @@ func TestLowPriorityCmd(t *testing.T) {
 	}
 }
 
+func TestResolveWorkers(t *testing.T) {
+	cases := []struct {
+		raw  string
+		cpus int
+		want int
+	}{
+		{"", 4, 3},
+		{"auto", 8, 7},
+		{"AUTO", 2, 1},
+		{"0", 4, 3},
+		{"-2", 4, 3},
+		{"abc", 4, 3},
+		{"1", 8, 1},
+		{"4", 8, 4},
+		{" 6 ", 8, 6},
+	}
+	for _, tc := range cases {
+		if got := ResolveWorkers(tc.raw, tc.cpus); got != tc.want {
+			t.Fatalf("ResolveWorkers(%q, %d) = %d, want %d", tc.raw, tc.cpus, got, tc.want)
+		}
+	}
+}
+

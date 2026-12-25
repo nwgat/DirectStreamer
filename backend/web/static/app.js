@@ -309,6 +309,7 @@
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
             document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
             document.getElementById('cfg-enc-audio-norm').value = data.enc_audio_norm || 'no';
+            document.getElementById('cfg-enc-audio-workers').value = data.enc_audio_workers || 'auto';
             document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
         } catch (e) {
@@ -338,6 +339,7 @@
             enc_audio_bitdepth: document.getElementById('cfg-enc-audio-bitdepth').value,
             enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim(),
             enc_audio_norm: document.getElementById('cfg-enc-audio-norm').value,
+            enc_audio_workers: document.getElementById('cfg-enc-audio-workers').value.trim() || 'auto',
             view_mode: document.getElementById('cfg-view-mode').value
         };
 
