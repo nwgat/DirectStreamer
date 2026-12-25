@@ -250,3 +250,18 @@ func TestTranscoderRunsJobsConcurrently(t *testing.T) {
 	}
 }
 
+func TestLowPriorityCmd(t *testing.T) {
+	cmd := lowPriorityCmd(context.Background(), "ffmpeg", "-v", "error", "-i", "in.mkv", "out.mka")
+	if filepath.Base(cmd.Path) == "nice" {
+		wantArgs := []string{cmd.Path, "-n", "19", "ffmpeg", "-v", "error", "-i", "in.mkv", "out.mka"}
+		if !reflect.DeepEqual(cmd.Args, wantArgs) {
+			t.Fatalf("nice args mismatch:\ngot:  %v\nwant: %v", cmd.Args, wantArgs)
+		}
+		return
+	}
+	wantArgs := []string{"ffmpeg", "-v", "error", "-i", "in.mkv", "out.mka"}
+	if !reflect.DeepEqual(cmd.Args, wantArgs) {
+		t.Fatalf("fallback args mismatch:\ngot:  %v\nwant: %v", cmd.Args, wantArgs)
+	}
+}
+

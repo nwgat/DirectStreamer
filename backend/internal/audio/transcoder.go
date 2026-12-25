@@ -297,9 +297,21 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 	return args
 }
 
+const encodeNiceLevel = 19
+
+// lowPriorityCmd wraps name with `nice -n 19` when available so background audio
+// transcoding yields CPU time to playback, streaming, and other system tasks.
+func lowPriorityCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
+	if nicePath, err := exec.LookPath("nice"); err == nil {
+		niceArgs := append([]string{"-n", strconv.Itoa(encodeNiceLevel), name}, args...)
+		return exec.CommandContext(ctx, nicePath, niceArgs...)
+	}
+	return exec.CommandContext(ctx, name, args...)
+}
+
 func defaultEncode(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error {
 	args := BuildFFmpegArgs(inputPath, outputPath, cfg)
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd := lowPriorityCmd(ctx, "ffmpeg", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -372,7 +384,7 @@ func VerifyAudioFile(ctx context.Context, filePath string) error {
 	}
 
 	// Stage 2: Decode the entire audio file to null to catch truncated or corrupt frames.
-	decodeCmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-i", filePath, "-f", "null", "-")
+	decodeCmd := lowPriorityCmd(ctx, "ffmpeg", "-v", "error", "-i", filePath, "-f", "null", "-")
 	var decodeErr bytes.Buffer
 	decodeCmd.Stderr = &decodeErr
 	if err := decodeCmd.Run(); err != nil {
