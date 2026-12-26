@@ -178,7 +178,7 @@ func TestDynaudnormArgsAndCacheKey(t *testing.T) {
 		"-i", "/media/movie.mkv",
 		"-map", "0:a:0",
 		"-vn", "-sn", "-dn",
-		"-af", "dynaudnorm",
+		"-af", "dynaudnorm=f=150:g=15:m=5:p=0.9",
 		"-c:a", "pcm_s16le",
 		"-ac", "2",
 		"-f", "wav", "-",
@@ -194,12 +194,115 @@ func TestDynaudnormArgsAndCacheKey(t *testing.T) {
 	loudCfg.EncAudioNorm = "loudnorm"
 	noCfg := cfg
 	noCfg.EncAudioNorm = "no"
+	clientCfg := cfg
+	clientCfg.EncAudioNorm = "client"
 
 	if CacheFileName("movie.mkv", 100, 200, yesCfg) != CacheFileName("movie.mkv", 100, 200, loudCfg) {
 		t.Fatalf("expected yes and loudnorm to share the same cache key")
 	}
+	if CacheFileName("movie.mkv", 100, 200, clientCfg) != CacheFileName("movie.mkv", 100, 200, noCfg) {
+		t.Fatalf("expected client and no to share the same untouched audio cache key")
+	}
 	if dynName == CacheFileName("movie.mkv", 100, 200, yesCfg) || dynName == CacheFileName("movie.mkv", 100, 200, noCfg) {
 		t.Fatalf("expected dynaudnorm cache key to be distinct from loudnorm and no")
+	}
+}
+
+func TestClientEBUR128AndLoudnessCache(t *testing.T) {
+	cfg := config.AppConfig{
+		EncAudioCodec:    "flac",
+		EncAudioBitdepth: "16",
+		EncAudioCh:       "2",
+		EncAudioNorm:     "client",
+	}
+	gotWav := BuildFFmpegWavArgs("/media/movie.mkv", cfg)
+	wantWav := []string{
+		"-y", "-hide_banner", "-nostats", "-v", "info",
+		"-i", "/media/movie.mkv",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "ebur128=peak=sample:framelog=quiet",
+		"-c:a", "pcm_s16le",
+		"-ac", "2",
+		"-f", "wav", "-",
+	}
+	if !reflect.DeepEqual(gotWav, wantWav) {
+		t.Fatalf("client ebur128 wav args mismatch:\ngot:  %v\nwant: %v", gotWav, wantWav)
+	}
+
+	sampleStderr := `
+[Parsed_ebur128_0 @ 0x55] Summary:
+
+  Integrated loudness:
+    I:         -23.4 LUFS
+    Threshold: -33.7 LUFS
+
+  Loudness range:
+    LRA:        11.2 LU
+
+  Sample peak:
+    Peak:       -1.2 dBFS
+`
+	info, ok := ParseEBUR128Summary(sampleStderr)
+	if !ok || info.LUFS != -23.4 || info.Peak != -1.2 {
+		t.Fatalf("ParseEBUR128Summary got (%+v, %v), want (-23.4, -1.2, true)", info, ok)
+	}
+
+	silentStderr := `
+Summary:
+  Integrated loudness:
+    I:         -70.0 LUFS
+`
+	if _, ok := ParseEBUR128Summary(silentStderr); ok {
+		t.Fatalf("expected -70.0 LUFS silent track to be rejected")
+	}
+
+	cachePath := filepath.Join(t.TempDir(), "loudness-cache.json")
+	cache := NewLoudnessCache(cachePath)
+	cache.Set("movies/film.mkv", 1000, 2000, info)
+
+	reloaded := NewLoudnessCache(cachePath)
+	gotInfo, ok := reloaded.Get("movies/film.mkv", 1000, 2000)
+	if !ok || gotInfo != info {
+		t.Fatalf("reloaded LoudnessCache got (%+v, %v), want (%+v, true)", gotInfo, ok, info)
+	}
+
+	// Verify standalone EnqueueAnalyze populates cache and fires onComplete.
+	mediaFile := filepath.Join(t.TempDir(), "film.mkv")
+	if err := os.WriteFile(mediaFile, []byte("video"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(mediaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{}, 1)
+	tr := NewTranscoder(t.TempDir(), func() {
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	})
+	tr.SetLoudnessCache(cache)
+	tr.analyzeFunc = func(ctx context.Context, inputPath string) (LoudnessInfo, error) {
+		return LoudnessInfo{LUFS: -21.5, Peak: -0.8}, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go tr.Start(ctx)
+	tr.EnqueueAnalyze(mediaFile, "film.mkv", fi)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for loudness analysis")
+	}
+
+	gotAnalyzed, ok := tr.LookupLoudness("film.mkv", fi)
+	if !ok || gotAnalyzed.LUFS != -21.5 || gotAnalyzed.Peak != -0.8 {
+		t.Fatalf("LookupLoudness got (%+v, %v), want (-21.5, -0.8, true)", gotAnalyzed, ok)
 	}
 }
 

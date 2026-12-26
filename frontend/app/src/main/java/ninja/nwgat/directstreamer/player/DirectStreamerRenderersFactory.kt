@@ -5,6 +5,7 @@ import android.os.Handler
 import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -19,7 +20,9 @@ import java.util.ArrayList
 
 class DirectStreamerRenderersFactory(
     context: Context,
-    private val hdrType: String
+    private val hdrType: String,
+    private val audioLufs: Float? = null,
+    private val audioPeak: Float? = null
 ) : DefaultRenderersFactory(context) {
 
     companion object {
@@ -44,11 +47,24 @@ class DirectStreamerRenderersFactory(
             .setPassthroughBufferDurationUs(1_000_000)
             .build()
 
-        return DefaultAudioSink.Builder(context)
+        val sinkBuilder = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-            .build()
+
+        val useClientNorm = AppConfig.audioNormMode == "client" && !AppConfig.tunneling
+        if (useClientNorm && audioLufs != null) {
+            val processor = LoudnessAudioProcessor(
+                enabled = true,
+                trackLufs = audioLufs,
+                trackPeakDbfs = audioPeak,
+                targetLufs = AppConfig.tvNormTargetLufs,
+                limiterEnabled = AppConfig.tvNormLimiter
+            )
+            sinkBuilder.setAudioProcessors(arrayOf<AudioProcessor>(processor))
+        }
+
+        return sinkBuilder.build()
     }
 
     override fun buildVideoRenderers(

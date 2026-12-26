@@ -31,6 +31,8 @@ type AppConfig struct {
 	EncAudioCh       string `json:"enc_audio_ch"`
 	EncAudioNorm     string `json:"enc_audio_norm"`
 	EncAudioWorkers  string `json:"enc_audio_workers"`
+	TvNormTarget     string `json:"tv_norm_target"`
+	TvNormLimiter    string `json:"tv_norm_limiter"`
 	ViewMode         string `json:"view_mode"`
 }
 
@@ -55,6 +57,8 @@ func Default() AppConfig {
 		EncAudioCh:       "6",
 		EncAudioNorm:     "no",
 		EncAudioWorkers:  "auto",
+		TvNormTarget:     "-14",
+		TvNormLimiter:    "yes",
 		ViewMode:         "list",
 	}
 }

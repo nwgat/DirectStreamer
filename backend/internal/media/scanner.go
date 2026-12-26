@@ -25,6 +25,8 @@ type FileItem struct {
 	URL         string    `json:"url"`
 	SubtitleURL string    `json:"subtitle_url,omitempty"`
 	AudioURL    string    `json:"audio_url,omitempty"`
+	AudioLUFS   *float64  `json:"audio_lufs,omitempty"`
+	AudioPeak   *float64  `json:"audio_peak,omitempty"`
 	PosterURL   string    `json:"poster_url,omitempty"`
 	Type        string    `json:"type"`
 	HDRType     string    `json:"hdr_type"`
@@ -160,6 +162,11 @@ func (s *Scanner) EnqueueAudio(relPath string) (string, bool, bool) {
 	cleanPath := filepath.ToSlash(rel)
 	cfg := s.cfgStore.Get()
 	if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
+		if audio.NormalizeMode(cfg.EncAudioNorm) == "client" {
+			if _, hasLoud := s.transcoder.LookupLoudness(cleanPath, info); !hasLoud {
+				s.transcoder.EnqueueAnalyze(fullPath, cleanPath, info)
+			}
+		}
 		return s.buildAudioCacheURL(cacheName), true, true
 	}
 	s.transcoder.Enqueue(fullPath, cleanPath, info, cfg)
@@ -267,11 +274,25 @@ func (s *Scanner) BuildFileList() {
 		audioURL := s.findSidecarURL(relPath, basePathNoExt, ExternalAudioExtensions)
 		posterURL := s.findSidecarURL(relPath, basePathNoExt, posterLookupExtensions)
 
+		enqueuedTranscode := false
 		if audioURL == "" && (cfg.EncAudio == "yes" || cfg.EncAudio == "ondemand") && s.transcoder != nil {
 			if cacheName, ready := s.transcoder.Lookup(cleanPath, info, cfg); ready {
 				audioURL = s.buildAudioCacheURL(cacheName)
 			} else if cfg.EncAudio == "yes" {
 				s.transcoder.Enqueue(path, cleanPath, info, cfg)
+				enqueuedTranscode = true
+			}
+		}
+
+		var audioLUFS, audioPeak *float64
+		if s.transcoder != nil && audio.NormalizeMode(cfg.EncAudioNorm) == "client" {
+			if loud, ok := s.transcoder.LookupLoudness(cleanPath, info); ok {
+				lufs := loud.LUFS
+				peak := loud.Peak
+				audioLUFS = &lufs
+				audioPeak = &peak
+			} else if !enqueuedTranscode && cfg.EncAudio != "ondemand" {
+				s.transcoder.EnqueueAnalyze(path, cleanPath, info)
 			}
 		}
 
@@ -292,6 +313,8 @@ func (s *Scanner) BuildFileList() {
 			URL:         streamURL,
 			SubtitleURL: subURL,
 			AudioURL:    audioURL,
+			AudioLUFS:   audioLUFS,
+			AudioPeak:   audioPeak,
 			PosterURL:   posterURL,
 			Type:        "video",
 			HDRType:     probe.HDRType,

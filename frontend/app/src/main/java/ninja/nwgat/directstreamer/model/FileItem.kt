@@ -9,5 +9,7 @@ data class FileItem(
     val imdbId: String? = null,
     val subtitleUrl: String? = null,
     val audioUrl: String? = null,
+    val audioLufs: Float? = null,
+    val audioPeak: Float? = null,
     val posterUrl: String? = null
 )

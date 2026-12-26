@@ -201,6 +201,8 @@ class MainActivity : AppCompatActivity() {
             putExtra(PlayerActivity.EXTRA_HDR_TYPE, fileItem.hdrType)
             fileItem.subtitleUrl?.let { putExtra(PlayerActivity.EXTRA_SUBTITLE_URL, it) }
             fileItem.audioUrl?.let { putExtra(PlayerActivity.EXTRA_AUDIO_URL, it) }
+            fileItem.audioLufs?.let { putExtra(PlayerActivity.EXTRA_AUDIO_LUFS, it) }
+            fileItem.audioPeak?.let { putExtra(PlayerActivity.EXTRA_AUDIO_PEAK, it) }
         }
         startActivity(intent)
     }

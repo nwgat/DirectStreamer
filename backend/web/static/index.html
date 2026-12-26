@@ -150,8 +150,25 @@
                 <label for="cfg-enc-audio-norm">Normalize Audio Loudness</label>
                 <select id="cfg-enc-audio-norm">
                     <option value="no">no (disabled)</option>
-                    <option value="yes">loudnorm (-14 LUFS, slow)</option>
-                    <option value="dynaudnorm">dynaudnorm (dynamic, fast)</option>
+                    <option value="yes">loudnorm (-14 LUFS, server-side slow)</option>
+                    <option value="dynaudnorm">dynaudnorm (dynamic, server-side fast)</option>
+                    <option value="client">ebur128 -> Android TV (analyze on server, gain on TV)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-tv-norm-target">TV Audio Target Loudness (for ebur128 -> Android TV)</label>
+                <select id="cfg-tv-norm-target">
+                    <option value="-14">-14 LUFS (Loud / YouTube)</option>
+                    <option value="-16">-16 LUFS (Streaming / TV)</option>
+                    <option value="-18">-18 LUFS (Balanced)</option>
+                    <option value="-23">-23 LUFS (Broadcast / Cinema)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-tv-norm-limiter">TV Audio Soft Limiter (Anti-Clipping for ebur128 -> Android TV)</label>
+                <select id="cfg-tv-norm-limiter">
+                    <option value="yes">yes (full loudness lift + soft limiter)</option>
+                    <option value="no">no (strict linear gain, peak-clamped)</option>
                 </select>
             </div>
             <div class="form-group">

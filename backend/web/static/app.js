@@ -108,7 +108,7 @@
         tvBtn.className = 'btn-tv';
         tvBtn.textContent = '📺 TV';
         tvBtn.addEventListener('click', () =>
-            playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null)
+            playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null, file.audio_lufs, file.audio_peak)
         );
 
         actions.appendChild(browserBtn);
@@ -150,7 +150,7 @@
                 const mediaBox = document.createElement('div');
                 mediaBox.className = 'poster-art';
                 mediaBox.addEventListener('click', () =>
-                    playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null)
+                    playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null, file.audio_lufs, file.audio_peak)
                 );
 
                 if (file.poster_url) {
@@ -189,11 +189,12 @@
                 title.textContent = label;
                 meta.appendChild(title);
 
-                if (file.subtitle_url || file.audio_url) {
+                if (file.subtitle_url || file.audio_url || typeof file.audio_lufs === 'number') {
                     const tags = document.createElement('div');
                     tags.className = 'poster-tags';
                     if (file.subtitle_url) tags.appendChild(createTag('CC', true));
                     if (file.audio_url) tags.appendChild(createTag('External Audio', true));
+                    if (typeof file.audio_lufs === 'number') tags.appendChild(createTag(file.audio_lufs.toFixed(1) + ' LUFS', true));
                     meta.appendChild(tags);
                 }
 
@@ -234,6 +235,9 @@
                 }
                 if (file.audio_url) {
                     nameRow.appendChild(createTag('External Audio', true));
+                }
+                if (typeof file.audio_lufs === 'number') {
+                    nameRow.appendChild(createTag(file.audio_lufs.toFixed(1) + ' LUFS', true));
                 }
                 info.appendChild(nameRow);
 
@@ -345,8 +349,11 @@
             document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
             document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
-            const rawNorm = data.enc_audio_norm || 'no';
-            document.getElementById('cfg-enc-audio-norm').value = rawNorm === 'loudnorm' ? 'yes' : rawNorm;
+            const rawNorm = (data.enc_audio_norm || 'no').toLowerCase();
+            document.getElementById('cfg-enc-audio-norm').value =
+                rawNorm === 'loudnorm' ? 'yes' : (rawNorm === 'ebur128' ? 'client' : rawNorm);
+            document.getElementById('cfg-tv-norm-target').value = data.tv_norm_target || '-14';
+            document.getElementById('cfg-tv-norm-limiter').value = data.tv_norm_limiter || 'yes';
             document.getElementById('cfg-enc-audio-workers').value = data.enc_audio_workers || 'auto';
             document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
@@ -377,6 +384,8 @@
             enc_audio_bitdepth: document.getElementById('cfg-enc-audio-bitdepth').value,
             enc_audio_ch: document.getElementById('cfg-enc-audio-ch').value.trim(),
             enc_audio_norm: document.getElementById('cfg-enc-audio-norm').value,
+            tv_norm_target: document.getElementById('cfg-tv-norm-target').value,
+            tv_norm_limiter: document.getElementById('cfg-tv-norm-limiter').value,
             enc_audio_workers: document.getElementById('cfg-enc-audio-workers').value.trim() || 'auto',
             view_mode: document.getElementById('cfg-view-mode').value
         };
@@ -406,13 +415,15 @@
         player.play();
     }
 
-    async function playOnTV(url, subUrl, hdrType, audioUrl) {
+    async function playOnTV(url, subUrl, hdrType, audioUrl, audioLufs, audioPeak) {
         if (!url) return;
         try {
             const params = new URLSearchParams({ url });
             if (subUrl) params.set('sub', subUrl);
             if (hdrType) params.set('hdr', hdrType);
             if (audioUrl) params.set('audio', audioUrl);
+            if (typeof audioLufs === 'number' && Number.isFinite(audioLufs)) params.set('lufs', String(audioLufs));
+            if (typeof audioPeak === 'number' && Number.isFinite(audioPeak)) params.set('peak', String(audioPeak));
 
             const res = await fetch('/api/play_on_tv?' + params.toString());
             if (!res.ok) {

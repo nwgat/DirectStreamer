@@ -204,6 +204,15 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	q.Set("dvforce", cfg.Dvforce)
 	q.Set("tunneling", cfg.Tunneling)
 	q.Set("subtitles", cfg.Subtitles)
+	if cfg.EncAudioNorm != "" {
+		q.Set("enc_audio_norm", cfg.EncAudioNorm)
+	}
+	if cfg.TvNormTarget != "" {
+		q.Set("tv_norm_target", cfg.TvNormTarget)
+	}
+	if cfg.TvNormLimiter != "" {
+		q.Set("tv_norm_limiter", cfg.TvNormLimiter)
+	}
 	if cfg.ViewMode != "" {
 		q.Set("view_mode", cfg.ViewMode)
 	}
@@ -293,6 +302,12 @@ func (s *Server) handlePlayOnTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if audio := r.URL.Query().Get("audio"); audio != "" {
 		q.Set("audio", audio)
+	}
+	if lufs := r.URL.Query().Get("lufs"); lufs != "" {
+		q.Set("lufs", lufs)
+	}
+	if peak := r.URL.Query().Get("peak"); peak != "" {
+		q.Set("peak", peak)
 	}
 
 	tvEndpoint := fmt.Sprintf("http://%s:8080/play?%s", tvIP, q.Encode())

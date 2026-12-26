@@ -43,6 +43,8 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_URL = "URL"
         const val EXTRA_SUBTITLE_URL = "SUBTITLE_URL"
         const val EXTRA_AUDIO_URL = "AUDIO_URL"
+        const val EXTRA_AUDIO_LUFS = "AUDIO_LUFS"
+        const val EXTRA_AUDIO_PEAK = "AUDIO_PEAK"
         const val EXTRA_HDR_TYPE = "HDR_TYPE"
 
         private const val DECODER_FLUSH_STARTUP_DELAY_MS = 600L
@@ -62,6 +64,8 @@ class PlayerActivity : AppCompatActivity() {
     private var videoUrl: String? = null
     private var subtitleUrl: String? = null
     private var audioUrl: String? = null
+    private var audioLufs: Float? = null
+    private var audioPeak: Float? = null
     private var hdrType: String = ""
     private var detectedWindowHdrMode = false
 
@@ -224,8 +228,16 @@ class PlayerActivity : AppCompatActivity() {
         videoUrl = intent.getStringExtra(EXTRA_URL) ?: return
         subtitleUrl = intent.getStringExtra(EXTRA_SUBTITLE_URL)
         audioUrl = intent.getStringExtra(EXTRA_AUDIO_URL)
+        audioLufs = intent.optionalFloatExtra(EXTRA_AUDIO_LUFS)
+        audioPeak = intent.optionalFloatExtra(EXTRA_AUDIO_PEAK)
         hdrType = intent.getStringExtra(EXTRA_HDR_TYPE) ?: ""
         updateWindowHdrMode(shouldUseWindowHdrMode(hdrType))
+    }
+
+    private fun Intent.optionalFloatExtra(key: String): Float? {
+        if (!hasExtra(key)) return null
+        val value = getFloatExtra(key, Float.NaN)
+        return if (value.isFinite()) value else null
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -234,12 +246,18 @@ class PlayerActivity : AppCompatActivity() {
         val newUrl = intent?.getStringExtra(EXTRA_URL) ?: return
         val newSub = intent.getStringExtra(EXTRA_SUBTITLE_URL)
         val newAudio = intent.getStringExtra(EXTRA_AUDIO_URL)
+        val newLufs = intent.optionalFloatExtra(EXTRA_AUDIO_LUFS)
+        val newPeak = intent.optionalFloatExtra(EXTRA_AUDIO_PEAK)
         val newHdr = intent.getStringExtra(EXTRA_HDR_TYPE) ?: ""
 
-        if (newUrl != videoUrl || newSub != subtitleUrl || newHdr != hdrType || newAudio != audioUrl) {
+        if (newUrl != videoUrl || newSub != subtitleUrl || newHdr != hdrType ||
+            newAudio != audioUrl || newLufs != audioLufs || newPeak != audioPeak
+        ) {
             videoUrl = newUrl
             subtitleUrl = newSub
             audioUrl = newAudio
+            audioLufs = newLufs
+            audioPeak = newPeak
             hdrType = newHdr
             val useWindowHdr = shouldUseWindowHdrMode(newHdr)
             detectedWindowHdrMode = useWindowHdr
@@ -279,7 +297,7 @@ class PlayerActivity : AppCompatActivity() {
             .setBackBuffer(0, false)
             .build()
 
-        val renderersFactory = DirectStreamerRenderersFactory(this, hdrType)
+        val renderersFactory = DirectStreamerRenderersFactory(this, hdrType, audioLufs, audioPeak)
         val mediaSourceFactory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
 
         val trackSelector = DefaultTrackSelector(this)
