@@ -152,8 +152,9 @@ func (t *Transcoder) cleanStaleTempFiles() {
 		return
 	}
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".tmp.mka") {
-			_ = os.Remove(filepath.Join(t.cacheDir, entry.Name()))
+		name := entry.Name()
+		if strings.HasSuffix(name, ".tmp.mka") || strings.HasSuffix(name, ".tmp.flac") {
+			_ = os.Remove(filepath.Join(t.cacheDir, name))
 		}
 	}
 }
@@ -175,6 +176,9 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 		}
 	}
 	sum := sha256.Sum256([]byte(sumKey))
+	if codec == "flac" {
+		return hex.EncodeToString(sum[:8]) + ".flac"
+	}
 	return hex.EncodeToString(sum[:8]) + "." + codec + ".mka"
 }
 
@@ -237,7 +241,8 @@ func (t *Transcoder) processJob(ctx context.Context, job Job) {
 		return
 	}
 
-	tmpPath := strings.TrimSuffix(finalPath, ".mka") + ".tmp.mka"
+	ext := filepath.Ext(finalPath)
+	tmpPath := strings.TrimSuffix(finalPath, ext) + ".tmp" + ext
 	_ = os.Remove(tmpPath)
 
 	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%t)",
@@ -292,6 +297,22 @@ func normalizeLoudness(raw string) bool {
 	return strings.EqualFold(strings.TrimSpace(raw), "yes")
 }
 
+func buildAudioFilters(cfg config.AppConfig) ([]string, bool) {
+	var filters []string
+	if normalizeLoudness(cfg.EncAudioNorm) {
+		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
+		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
+		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
+	}
+
+	ch := strings.TrimSpace(cfg.EncAudioCh)
+	is21 := strings.EqualFold(ch, "2.1")
+	if is21 {
+		filters = append(filters, "aformat=channel_layouts=2.1")
+	}
+	return filters, is21
+}
+
 // BuildFFmpegArgs constructs the ffmpeg command arguments for transcoding the primary audio track.
 func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []string {
 	codec := normalizeCodec(cfg.EncAudioCodec)
@@ -308,19 +329,7 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 		args = append(args, "-strict", "-2")
 	}
 
-	var filters []string
-	if normalizeLoudness(cfg.EncAudioNorm) {
-		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
-		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
-		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
-	}
-
-	ch := strings.TrimSpace(cfg.EncAudioCh)
-	is21 := strings.EqualFold(ch, "2.1")
-	if is21 {
-		filters = append(filters, "aformat=channel_layouts=2.1")
-	}
-
+	filters, is21 := buildAudioFilters(cfg)
 	if len(filters) > 0 {
 		args = append(args, "-af", strings.Join(filters, ","))
 	}
@@ -342,14 +351,84 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 		}
 	}
 
+	ch := strings.TrimSpace(cfg.EncAudioCh)
 	if ch != "" && !strings.EqualFold(ch, "auto") && !is21 {
 		if n, err := strconv.Atoi(ch); err == nil && n > 0 {
 			args = append(args, "-ac", strconv.Itoa(n))
 		}
 	}
 
-	args = append(args, "-f", "matroska", outputPath)
+	format := "matroska"
+	if codec == "flac" {
+		format = "flac"
+	}
+	args = append(args, "-f", format, outputPath)
 	return args
+}
+
+// BuildFFmpegWavArgs constructs ffmpeg arguments that decode the primary audio track
+// to a WAV stream on stdout for piping into the multithreaded flac encoder.
+func BuildFFmpegWavArgs(inputPath string, cfg config.AppConfig) []string {
+	args := []string{
+		"-y",
+		"-v", "error",
+		"-i", inputPath,
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+	}
+
+	filters, is21 := buildAudioFilters(cfg)
+	if len(filters) > 0 {
+		args = append(args, "-af", strings.Join(filters, ","))
+	}
+
+	switch strings.TrimSpace(cfg.EncAudioBitdepth) {
+	case "16":
+		args = append(args, "-c:a", "pcm_s16le")
+	case "24":
+		args = append(args, "-c:a", "pcm_s24le")
+	case "32":
+		args = append(args, "-c:a", "pcm_s32le")
+	}
+
+	ch := strings.TrimSpace(cfg.EncAudioCh)
+	if ch != "" && !strings.EqualFold(ch, "auto") && !is21 {
+		if n, err := strconv.Atoi(ch); err == nil && n > 0 {
+			args = append(args, "-ac", strconv.Itoa(n))
+		}
+	}
+
+	args = append(args, "-f", "wav", "-")
+	return args
+}
+
+// BuildFlacArgs constructs arguments for the external flac CLI reading WAV from stdin.
+func BuildFlacArgs(outputPath string, threads int) []string {
+	if threads < 1 {
+		threads = 1
+	}
+	return []string{
+		"--silent",
+		"--force",
+		"--ignore-chunk-sizes",
+		"-j", strconv.Itoa(threads),
+		"-5",
+		"-",
+		"-o", outputPath,
+	}
+}
+
+// flacThreads divides available CPU cores (leaving one free) across concurrent workers.
+func flacThreads(numCPU, workers int) int {
+	avail := defaultWorkers(numCPU)
+	if workers <= 1 {
+		return avail
+	}
+	t := avail / workers
+	if t < 1 {
+		return 1
+	}
+	return t
 }
 
 const encodeNiceLevel = 19
@@ -364,7 +443,67 @@ func lowPriorityCmd(ctx context.Context, name string, args ...string) *exec.Cmd 
 	return exec.CommandContext(ctx, name, args...)
 }
 
+func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig, threads int) error {
+	pipeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("pipe failed: %w", err)
+	}
+
+	ffmpegCmd := lowPriorityCmd(pipeCtx, "ffmpeg", BuildFFmpegWavArgs(inputPath, cfg)...)
+	flacCmd := lowPriorityCmd(pipeCtx, "flac", BuildFlacArgs(outputPath, threads)...)
+
+	var ffmpegStderr, flacStderr bytes.Buffer
+	ffmpegCmd.Stdout = pw
+	ffmpegCmd.Stderr = &ffmpegStderr
+	flacCmd.Stdin = pr
+	flacCmd.Stderr = &flacStderr
+
+	if err := ffmpegCmd.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return fmt.Errorf("ffmpeg start failed: %w", err)
+	}
+	_ = pw.Close()
+
+	if err := flacCmd.Start(); err != nil {
+		_ = pr.Close()
+		cancel()
+		_ = ffmpegCmd.Wait()
+		return fmt.Errorf("flac start failed: %w", err)
+	}
+	_ = pr.Close()
+
+	ffmpegErr := ffmpegCmd.Wait()
+	flacErr := flacCmd.Wait()
+
+	if ffmpegErr != nil {
+		msg := strings.TrimSpace(ffmpegStderr.String())
+		if msg != "" {
+			return fmt.Errorf("ffmpeg pipe failed: %w: %s", ffmpegErr, msg)
+		}
+		return fmt.Errorf("ffmpeg pipe failed: %w", ffmpegErr)
+	}
+	if flacErr != nil {
+		msg := strings.TrimSpace(flacStderr.String())
+		if msg != "" {
+			return fmt.Errorf("flac encode failed: %w: %s", flacErr, msg)
+		}
+		return fmt.Errorf("flac encode failed: %w", flacErr)
+	}
+	return nil
+}
+
 func defaultEncode(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error {
+	if normalizeCodec(cfg.EncAudioCodec) == "flac" {
+		if _, err := exec.LookPath("flac"); err == nil {
+			numCPU := runtime.NumCPU()
+			threads := flacThreads(numCPU, ResolveWorkers(cfg.EncAudioWorkers, numCPU))
+			return encodeFlacPipeline(ctx, inputPath, outputPath, cfg, threads)
+		}
+	}
 	args := BuildFFmpegArgs(inputPath, outputPath, cfg)
 	cmd := lowPriorityCmd(ctx, "ffmpeg", args...)
 	var stderr bytes.Buffer
