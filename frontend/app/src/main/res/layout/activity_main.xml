@@ -91,7 +91,8 @@
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#007bff"
                 android:padding="8dp"
-                android:maxLines="1"/>
+                android:maxLines="1"
+                android:nextFocusLeft="@+id/btn_toggle_view_mode"/>
             <Button
                 android:id="@+id/btn_save_url"
                 android:layout_width="wrap_content"

@@ -236,6 +236,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (headerLayout.visibility == View.VISIBLE && currentFocus == urlInput) {
+                        viewModeButton.requestFocus()
+                        return true
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
