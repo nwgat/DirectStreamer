@@ -47,7 +47,6 @@ class PlayerActivity : AppCompatActivity() {
 
         private const val DECODER_FLUSH_STARTUP_DELAY_MS = 600L
         private const val DECODER_FLUSH_RETRY_DELAY_MS = 1500L
-        private const val SEEK_REINIT_DELAY_MS = 500L
         private const val SEEK_DEBOUNCE_MS = 800L
         private const val SEEK_INCREMENT_MS = 15000L
         private const val TRACK_APPLY_DEBOUNCE_MS = 400L
@@ -64,6 +63,7 @@ class PlayerActivity : AppCompatActivity() {
     private var subtitleUrl: String? = null
     private var audioUrl: String? = null
     private var hdrType: String = ""
+    private var detectedWindowHdrMode = false
 
     private val streamHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -155,11 +155,12 @@ class PlayerActivity : AppCompatActivity() {
         if (pendingSeekPositionMs != C.TIME_UNSET) {
             val targetPos = pendingSeekPositionMs
             pendingSeekPositionMs = C.TIME_UNSET
-            releasePlayer(resetHdrMode = false)
-            playbackHandler.postDelayed(
-                { videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) } },
-                SEEK_REINIT_DELAY_MS
-            )
+            val activePlayer = player
+            if (activePlayer != null) {
+                activePlayer.seekTo(targetPos)
+            } else {
+                videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) }
+            }
         }
     }
 
@@ -241,6 +242,7 @@ class PlayerActivity : AppCompatActivity() {
             audioUrl = newAudio
             hdrType = newHdr
             val useWindowHdr = shouldUseWindowHdrMode(newHdr)
+            detectedWindowHdrMode = useWindowHdr
             releasePlayer(resetHdrMode = !useWindowHdr)
             updateWindowHdrMode(useWindowHdr)
             playbackHandler.postDelayed(
@@ -351,7 +353,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 val useWindowHdr = if (selectedVideoFormat != null) {
-                    if (isDolbyVisionFormat(selectedVideoFormat)) {
+                    val computed = if (isDolbyVisionFormat(selectedVideoFormat)) {
                         AppConfig.fallback && (isProfile7Format(selectedVideoFormat) || isProfile7TypeString(hdrType))
                     } else {
                         val colorTransfer = selectedVideoFormat.colorInfo?.colorTransfer ?: Format.NO_VALUE
@@ -359,8 +361,10 @@ class PlayerActivity : AppCompatActivity() {
                             colorTransfer == C.COLOR_TRANSFER_HLG
                         isNonDvHdr || shouldUseWindowHdrMode(hdrType)
                     }
+                    detectedWindowHdrMode = computed
+                    computed
                 } else {
-                    shouldUseWindowHdrMode(hdrType)
+                    detectedWindowHdrMode || shouldUseWindowHdrMode(hdrType)
                 }
                 updateWindowHdrMode(useWindowHdr)
             }
@@ -499,6 +503,7 @@ class PlayerActivity : AppCompatActivity() {
         playbackHandler.removeCallbacks(executeSeekRunnable)
         playbackHandler.removeCallbacksAndMessages(null)
         if (resetHdrMode) {
+            detectedWindowHdrMode = false
             updateWindowHdrMode(false)
         }
         val playerToRelease = player ?: return
@@ -506,7 +511,9 @@ class PlayerActivity : AppCompatActivity() {
         playerToRelease.clearVideoSurface()
         player = null
         playerView.player = null
-        playerView.visibility = View.GONE
+        if (resetHdrMode) {
+            playerView.visibility = View.GONE
+        }
         try {
             playerToRelease.stop()
             playerToRelease.clearMediaItems()
