@@ -71,7 +71,7 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		"-map", "0:a:0",
 		"-vn", "-sn", "-dn",
 		"-c:a", "eac3",
-		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
 		"-b:a", "640k",
 		"-ac", "2",
 		"-f", "matroska", "/cache/out.tmp.mka",
@@ -100,7 +100,7 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		"-map", "0:a:0",
 		"-vn", "-sn", "-dn",
 		"-c:a", "flac",
-		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aformat=channel_layouts=2.1",
+		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=2.1",
 		"-sample_fmt", "s16",
 		"-f", "matroska", "/cache/out.tmp.mka",
 	}

@@ -170,6 +170,9 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 	sumKey := key
 	if normalizeLoudness(cfg.EncAudioNorm) {
 		sumKey += "|norm=yes"
+		if codec == "flac" {
+			sumKey += "|ar=48000"
+		}
 	}
 	sum := sha256.Sum256([]byte(sumKey))
 	return hex.EncodeToString(sum[:8]) + "." + codec + ".mka"
@@ -307,7 +310,9 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 
 	var filters []string
 	if normalizeLoudness(cfg.EncAudioNorm) {
-		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11")
+		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
+		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
+		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
 	}
 
 	ch := strings.TrimSpace(cfg.EncAudioCh)
