@@ -147,8 +147,12 @@
                 <input type="text" id="cfg-enc-audio-ch" placeholder="6">
             </div>
             <div class="form-group">
-                <label for="cfg-enc-audio-norm">Normalize Audio Loudness (YouTube Level -14 LUFS)</label>
-                <select id="cfg-enc-audio-norm"><option value="no">no</option><option value="yes">yes</option></select>
+                <label for="cfg-enc-audio-norm">Normalize Audio Loudness</label>
+                <select id="cfg-enc-audio-norm">
+                    <option value="no">no (disabled)</option>
+                    <option value="yes">loudnorm (-14 LUFS, slow)</option>
+                    <option value="dynaudnorm">dynaudnorm (dynamic, fast)</option>
+                </select>
             </div>
             <div class="form-group">
                 <label for="cfg-enc-audio-workers">Parallel Audio Encoders (e.g. auto, 1, 2, 4)</label>

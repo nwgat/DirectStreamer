@@ -165,6 +165,44 @@ func TestFlacPipelineArgsAndThreads(t *testing.T) {
 	}
 }
 
+func TestDynaudnormArgsAndCacheKey(t *testing.T) {
+	cfg := config.AppConfig{
+		EncAudioCodec:    "flac",
+		EncAudioBitdepth: "16",
+		EncAudioCh:       "2",
+		EncAudioNorm:     "dynaudnorm",
+	}
+	gotWav := BuildFFmpegWavArgs("/media/movie.mkv", cfg)
+	wantWav := []string{
+		"-y", "-v", "error",
+		"-i", "/media/movie.mkv",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "dynaudnorm",
+		"-c:a", "pcm_s16le",
+		"-ac", "2",
+		"-f", "wav", "-",
+	}
+	if !reflect.DeepEqual(gotWav, wantWav) {
+		t.Fatalf("dynaudnorm wav args mismatch:\ngot:  %v\nwant: %v", gotWav, wantWav)
+	}
+
+	dynName := CacheFileName("movie.mkv", 100, 200, cfg)
+	yesCfg := cfg
+	yesCfg.EncAudioNorm = "yes"
+	loudCfg := cfg
+	loudCfg.EncAudioNorm = "loudnorm"
+	noCfg := cfg
+	noCfg.EncAudioNorm = "no"
+
+	if CacheFileName("movie.mkv", 100, 200, yesCfg) != CacheFileName("movie.mkv", 100, 200, loudCfg) {
+		t.Fatalf("expected yes and loudnorm to share the same cache key")
+	}
+	if dynName == CacheFileName("movie.mkv", 100, 200, yesCfg) || dynName == CacheFileName("movie.mkv", 100, 200, noCfg) {
+		t.Fatalf("expected dynaudnorm cache key to be distinct from loudnorm and no")
+	}
+}
+
 func TestTranscoderVerifySuccessAndRejectCorrupt(t *testing.T) {
 	cacheDir := t.TempDir()
 	mediaFile := filepath.Join(t.TempDir(), "movie.mkv")

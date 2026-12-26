@@ -169,11 +169,14 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 		strings.TrimSpace(cfg.EncAudioCh),
 	)
 	sumKey := key
-	if normalizeLoudness(cfg.EncAudioNorm) {
+	switch normalizeMode(cfg.EncAudioNorm) {
+	case "loudnorm":
 		sumKey += "|norm=yes"
 		if codec == "flac" {
 			sumKey += "|ar=48000"
 		}
+	case "dynaudnorm":
+		sumKey += "|norm=dynaudnorm"
 	}
 	sum := sha256.Sum256([]byte(sumKey))
 	if codec == "flac" {
@@ -245,13 +248,13 @@ func (t *Transcoder) processJob(ctx context.Context, job Job) {
 	tmpPath := strings.TrimSuffix(finalPath, ext) + ".tmp" + ext
 	_ = os.Remove(tmpPath)
 
-	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%t)",
+	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%s)",
 		job.CleanPath,
 		normalizeCodec(job.Cfg.EncAudioCodec),
 		job.Cfg.EncAudioBitrate,
 		job.Cfg.EncAudioBitdepth,
 		job.Cfg.EncAudioCh,
-		normalizeLoudness(job.Cfg.EncAudioNorm),
+		normalizeMode(job.Cfg.EncAudioNorm),
 	)
 
 	if err := t.encodeFunc(ctx, job.InputPath, tmpPath, job.Cfg); err != nil {
@@ -293,16 +296,26 @@ func normalizeCodec(raw string) string {
 	}
 }
 
-func normalizeLoudness(raw string) bool {
-	return strings.EqualFold(strings.TrimSpace(raw), "yes")
+func normalizeMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "yes", "loudnorm":
+		return "loudnorm"
+	case "dynaudnorm":
+		return "dynaudnorm"
+	default:
+		return "no"
+	}
 }
 
 func buildAudioFilters(cfg config.AppConfig) ([]string, bool) {
 	var filters []string
-	if normalizeLoudness(cfg.EncAudioNorm) {
+	switch normalizeMode(cfg.EncAudioNorm) {
+	case "loudnorm":
 		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
 		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
 		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
+	case "dynaudnorm":
+		filters = append(filters, "dynaudnorm")
 	}
 
 	ch := strings.TrimSpace(cfg.EncAudioCh)

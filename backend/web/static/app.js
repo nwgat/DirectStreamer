@@ -345,7 +345,8 @@
             document.getElementById('cfg-enc-audio-bitrate').value = data.enc_audio_bitrate || '640k';
             document.getElementById('cfg-enc-audio-bitdepth').value = data.enc_audio_bitdepth || '16';
             document.getElementById('cfg-enc-audio-ch').value = data.enc_audio_ch || '6';
-            document.getElementById('cfg-enc-audio-norm').value = data.enc_audio_norm || 'no';
+            const rawNorm = data.enc_audio_norm || 'no';
+            document.getElementById('cfg-enc-audio-norm').value = rawNorm === 'loudnorm' ? 'yes' : rawNorm;
             document.getElementById('cfg-enc-audio-workers').value = data.enc_audio_workers || 'auto';
             document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
