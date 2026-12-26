@@ -41,7 +41,7 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		EncAudioBitdepth: "24",
 		EncAudioCh:       "8",
 	}
-	gotFlac := BuildFFmpegArgs("/media/movie.mkv", "/cache/out.tmp.mka", flacCfg)
+	gotFlac := BuildFFmpegArgs("/media/movie.mkv", "/cache/out.tmp.flac", flacCfg)
 	wantFlac := []string{
 		"-y", "-v", "error",
 		"-i", "/media/movie.mkv",
@@ -51,7 +51,7 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		"-sample_fmt", "s32",
 		"-bits_per_raw_sample", "24",
 		"-ac", "8",
-		"-f", "matroska", "/cache/out.tmp.mka",
+		"-f", "flac", "/cache/out.tmp.flac",
 	}
 	if !reflect.DeepEqual(gotFlac, wantFlac) {
 		t.Fatalf("flac args mismatch:\ngot:  %v\nwant: %v", gotFlac, wantFlac)
@@ -93,7 +93,7 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		EncAudioCh:       "2.1",
 		EncAudioNorm:     "yes",
 	}
-	gotSub := BuildFFmpegArgs("/media/movie.mkv", "/cache/out.tmp.mka", subCfg)
+	gotSub := BuildFFmpegArgs("/media/movie.mkv", "/cache/out.tmp.flac", subCfg)
 	wantSub := []string{
 		"-y", "-v", "error",
 		"-i", "/media/movie.mkv",
@@ -102,10 +102,66 @@ func TestBuildFFmpegArgs(t *testing.T) {
 		"-c:a", "flac",
 		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=2.1",
 		"-sample_fmt", "s16",
-		"-f", "matroska", "/cache/out.tmp.mka",
+		"-f", "flac", "/cache/out.tmp.flac",
 	}
 	if !reflect.DeepEqual(gotSub, wantSub) {
 		t.Fatalf("2.1 loudnorm args mismatch:\ngot:  %v\nwant: %v", gotSub, wantSub)
+	}
+}
+
+func TestFlacPipelineArgsAndThreads(t *testing.T) {
+	cfg := config.AppConfig{
+		EncAudioCodec:    "flac",
+		EncAudioBitdepth: "24",
+		EncAudioCh:       "6",
+		EncAudioNorm:     "yes",
+	}
+	gotWav := BuildFFmpegWavArgs("/media/movie.mkv", cfg)
+	wantWav := []string{
+		"-y", "-v", "error",
+		"-i", "/media/movie.mkv",
+		"-map", "0:a:0",
+		"-vn", "-sn", "-dn",
+		"-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+		"-c:a", "pcm_s24le",
+		"-ac", "6",
+		"-f", "wav", "-",
+	}
+	if !reflect.DeepEqual(gotWav, wantWav) {
+		t.Fatalf("wav pipe args mismatch:\ngot:  %v\nwant: %v", gotWav, wantWav)
+	}
+
+	gotFlac := BuildFlacArgs("/cache/out.tmp.flac", 6)
+	wantFlac := []string{
+		"--silent", "--force", "--ignore-chunk-sizes",
+		"-j", "6", "-5", "-", "-o", "/cache/out.tmp.flac",
+	}
+	if !reflect.DeepEqual(gotFlac, wantFlac) {
+		t.Fatalf("flac cli args mismatch:\ngot:  %v\nwant: %v", gotFlac, wantFlac)
+	}
+
+	if got := flacThreads(8, 1); got != 7 {
+		t.Fatalf("flacThreads(8, 1) = %d, want 7", got)
+	}
+	if got := flacThreads(8, 2); got != 3 {
+		t.Fatalf("flacThreads(8, 2) = %d, want 3", got)
+	}
+	if got := flacThreads(8, 7); got != 1 {
+		t.Fatalf("flacThreads(8, 7) = %d, want 1", got)
+	}
+	if got := flacThreads(2, 4); got != 1 {
+		t.Fatalf("flacThreads(2, 4) = %d, want 1", got)
+	}
+
+	flacName := CacheFileName("movie.mkv", 100, 200, cfg)
+	if filepath.Ext(flacName) != ".flac" {
+		t.Fatalf("expected .flac cache extension, got %q", flacName)
+	}
+	eac3Cfg := cfg
+	eac3Cfg.EncAudioCodec = "eac3"
+	eac3Name := CacheFileName("movie.mkv", 100, 200, eac3Cfg)
+	if filepath.Ext(eac3Name) != ".mka" {
+		t.Fatalf("expected .mka cache extension, got %q", eac3Name)
 	}
 }
 
