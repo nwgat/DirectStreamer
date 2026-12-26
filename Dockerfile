@@ -34,12 +34,12 @@ RUN --mount=type=cache,target=/root/.ccache \
       --extra-ldflags="-static" \
       --extra-libs="-lstdc++ -lm -lz -llzma" \
       --enable-libxml2 \
-      --enable-protocol=file \
+      --enable-protocol=file,pipe \
       --enable-filter=scale,aresample,loudnorm,aformat \
       --enable-demuxer=mp4,matroska,flac,ogg,dash \
-      --enable-muxer=mp4,matroska,flac,ogg,opus,dash,null \
+      --enable-muxer=mp4,matroska,flac,ogg,opus,dash,wav,null \
       --enable-decoder=hevc,h264,av1,vp9,aac,ac3,eac3,dca,truehd,mlp,flac,opus,mp3,vorbis,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le \
-      --enable-encoder=aac,flac,opus,ac3,eac3,dca,truehd,pcm_s16le \
+      --enable-encoder=aac,flac,opus,ac3,eac3,dca,truehd,pcm_s16le,pcm_s24le,pcm_s32le \
       --enable-parser=h264,hevc,av1,vp9,aac,flac,opus,ac3,eac3,dca,truehd && \
     make clean && \
     make -j$(nproc) && \
