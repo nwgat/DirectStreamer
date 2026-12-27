@@ -13,8 +13,10 @@ const ffprobeTimeout = 30 * time.Second
 
 // ProbeResult holds container and video stream metadata extracted from a single ffprobe pass.
 type ProbeResult struct {
-	HDRType string
-	IMDbID  string
+	HDRType       string
+	IMDbID        string
+	PosterChecked bool
+	HasMKVPoster  bool
 }
 
 var imdbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)

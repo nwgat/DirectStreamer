@@ -33,6 +33,7 @@ func main() {
 	imdbCachePath := getEnv("IMDB_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "imdb-cache.json"))
 	loudnessCachePath := getEnv("LOUDNESS_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "loudness-cache.json"))
 	audioCacheDir := getEnv("AUDIO_CACHE_DIR", "/ds-data/audio-cache")
+	posterCacheDir := getEnv("POSTER_CACHE_DIR", filepath.Join(filepath.Dir(configPath), "poster-cache"))
 	publicDir := getEnv("PUBLIC_DIR", "/app/public")
 	webosKeyFile := getEnv("WEBOS_KEY_FILE", "/ds-data/.lgtv_key")
 
@@ -56,13 +57,14 @@ func main() {
 	go hdmiMonitor.Run(ctx)
 
 	srv := server.New(server.Dependencies{
-		ConfigStore:   cfgStore,
-		Scanner:       scanner,
-		Broadcaster:   broadcaster,
-		Relay:         relayHub,
-		MediaDir:      mediaDir,
-		AudioCacheDir: audioCacheDir,
-		PublicDir:     publicDir,
+		ConfigStore:    cfgStore,
+		Scanner:        scanner,
+		Broadcaster:    broadcaster,
+		Relay:          relayHub,
+		MediaDir:       mediaDir,
+		AudioCacheDir:  audioCacheDir,
+		PosterCacheDir: posterCacheDir,
+		PublicDir:      publicDir,
 	})
 
 	httpServer := &http.Server{

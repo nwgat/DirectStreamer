@@ -10,7 +10,7 @@ func TestStoreLoadDefaultsAndPersist(t *testing.T) {
 	store := NewStore(cfgPath)
 
 	got := store.Get()
-	if got.ShowToasts != "yes" || got.Fallback != "yes" || got.Tunneling != "no" || got.Subtitles != "always" || got.EncAudioNorm != "no" || got.EncAudioWorkers != "auto" || got.TvNormTarget != "-14" || got.TvNormLimiter != "yes" || got.ViewMode != "list" {
+	if got.ShowToasts != "yes" || got.Fallback != "yes" || got.Tunneling != "no" || got.Subtitles != "always" || got.EncAudioNorm != "no" || got.EncAudioWorkers != "auto" || got.TvNormTarget != "-14" || got.TvNormLimiter != "yes" || got.ViewMode != "list" || got.MkvPoster != "no" {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
 
@@ -23,12 +23,13 @@ func TestStoreLoadDefaultsAndPersist(t *testing.T) {
 	updated.TvNormTarget = "-16"
 	updated.TvNormLimiter = "no"
 	updated.ViewMode = "poster"
+	updated.MkvPoster = "yes"
 	if err := store.Update(updated); err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
 
 	reloaded := NewStore(cfgPath).Get()
-	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" || reloaded.Tunneling != "yes" || reloaded.EncAudioNorm != "client" || reloaded.EncAudioWorkers != "2" || reloaded.TvNormTarget != "-16" || reloaded.TvNormLimiter != "no" || reloaded.ViewMode != "poster" {
+	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" || reloaded.Tunneling != "yes" || reloaded.EncAudioNorm != "client" || reloaded.EncAudioWorkers != "2" || reloaded.TvNormTarget != "-16" || reloaded.TvNormLimiter != "no" || reloaded.ViewMode != "poster" || reloaded.MkvPoster != "yes" {
 		t.Fatalf("reloaded config mismatch: %+v", reloaded)
 	}
 }

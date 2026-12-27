@@ -357,6 +357,7 @@
             document.getElementById('cfg-enc-audio-workers').value = data.enc_audio_workers || 'auto';
             document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
+            document.getElementById('cfg-mkv-poster').value = data.mkv_poster || 'no';
         } catch (e) {
             alert('Failed to load settings.');
         }
@@ -387,7 +388,8 @@
             tv_norm_target: document.getElementById('cfg-tv-norm-target').value,
             tv_norm_limiter: document.getElementById('cfg-tv-norm-limiter').value,
             enc_audio_workers: document.getElementById('cfg-enc-audio-workers').value.trim() || 'auto',
-            view_mode: document.getElementById('cfg-view-mode').value
+            view_mode: document.getElementById('cfg-view-mode').value,
+            mkv_poster: document.getElementById('cfg-mkv-poster').value
         };
 
         try {

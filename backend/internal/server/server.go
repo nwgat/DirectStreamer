@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,7 +11,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,15 +28,16 @@ import (
 
 // Dependencies groups the services required by the HTTP server.
 type Dependencies struct {
-	ConfigStore   *config.Store
-	Scanner       *media.Scanner
-	Broadcaster   *logging.Broadcaster
-	Relay         *relay.Hub
-	MediaDir      string
-	AudioCacheDir string
-	PublicDir     string
-	HTTPClient    *http.Client
-	RestartADB    func()
+	ConfigStore    *config.Store
+	Scanner        *media.Scanner
+	Broadcaster    *logging.Broadcaster
+	Relay          *relay.Hub
+	MediaDir       string
+	AudioCacheDir  string
+	PosterCacheDir string
+	PublicDir      string
+	HTTPClient     *http.Client
+	RestartADB     func()
 }
 
 // Server wires all HTTP endpoints for DirectStreamer.
@@ -89,6 +95,7 @@ func (s *Server) registerRoutes() {
 	if s.audioHandler != nil {
 		s.mux.Handle("/audio-cache/", s.audioHandler)
 	}
+	s.mux.HandleFunc("/poster/", s.handleMKVPoster)
 	s.mux.Handle("/stream/", s.streamHandler)
 	s.mux.Handle("/download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.deps.PublicDir))))
 }
@@ -495,6 +502,116 @@ func (s *Server) handleTVStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(body)
+}
+
+func (s *Server) handleMKVPoster(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.deps.ConfigStore.Get().MkvPoster != "yes" {
+		http.NotFound(w, r)
+		return
+	}
+
+	relPath := strings.TrimPrefix(r.URL.Path, "/poster/")
+	cleaned := filepath.Clean(filepath.FromSlash(relPath))
+	if cleaned == "." || cleaned == string(filepath.Separator) || strings.HasPrefix(cleaned, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	if strings.ToLower(filepath.Ext(cleaned)) != ".mkv" {
+		http.NotFound(w, r)
+		return
+	}
+
+	fullPath := filepath.Join(s.deps.MediaDir, cleaned)
+	rel, err := filepath.Rel(s.deps.MediaDir, fullPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		http.NotFound(w, r)
+		return
+	}
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	cacheKey := posterCacheKey(filepath.ToSlash(rel), info)
+	if s.deps.PosterCacheDir != "" {
+		for _, candidate := range []struct {
+			ext  string
+			mime string
+		}{
+			{".jpg", "image/jpeg"},
+			{".png", "image/png"},
+		} {
+			cachePath := filepath.Join(s.deps.PosterCacheDir, cacheKey+candidate.ext)
+			if st, err := os.Stat(cachePath); err == nil && st.Size() > 0 {
+				w.Header().Set("Content-Type", candidate.mime)
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+				http.ServeFile(w, r, cachePath)
+				return
+			}
+		}
+	}
+
+	poster, ok := media.FindEmbeddedPoster(fullPath)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	tmpDir := s.deps.PosterCacheDir
+	if tmpDir != "" {
+		if err := os.MkdirAll(tmpDir, 0755); err != nil {
+			log.Printf("❌ Failed to create poster cache dir: %v", err)
+			http.Error(w, "Poster cache unavailable", http.StatusInternalServerError)
+			return
+		}
+	}
+	tmpFile, err := os.CreateTemp(tmpDir, "poster-*"+poster.Ext)
+	if err != nil {
+		log.Printf("❌ Failed to create temp poster file: %v", err)
+		http.Error(w, "Failed to extract poster", http.StatusInternalServerError)
+		return
+	}
+	tmpPath := tmpFile.Name()
+	_ = tmpFile.Close()
+
+	if err := media.ExtractEmbeddedPoster(fullPath, poster.StreamIndex, tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("⚠️ Failed to extract MKV poster for %s: %v", rel, err)
+		http.NotFound(w, r)
+		return
+	}
+
+	servePath := tmpPath
+	if s.deps.PosterCacheDir != "" {
+		cachePath := filepath.Join(s.deps.PosterCacheDir, cacheKey+poster.Ext)
+		if err := os.Rename(tmpPath, cachePath); err == nil {
+			servePath = cachePath
+		} else {
+			defer os.Remove(tmpPath)
+		}
+	} else {
+		defer os.Remove(tmpPath)
+	}
+
+	w.Header().Set("Content-Type", poster.MimeType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeFile(w, r, servePath)
+}
+
+func posterCacheKey(cleanPath string, info os.FileInfo) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(cleanPath))
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(strconv.FormatInt(info.Size(), 10)))
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(strconv.FormatInt(info.ModTime().UnixNano(), 10)))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func clientIP(r *http.Request) string {
