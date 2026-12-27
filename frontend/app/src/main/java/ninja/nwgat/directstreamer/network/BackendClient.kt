@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Log
 import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.model.FileItem
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,6 +20,21 @@ class BackendClient(
 ) {
     companion object {
         private const val TAG = "BackendClient"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    }
+
+    fun postTvLog(baseUrl: String, payload: JSONObject) {
+        val url = "${baseUrl.trimEnd('/')}/api/tv/log"
+        val body = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
+        val req = Request.Builder()
+            .url(url)
+            .post(body)
+            .build()
+        try {
+            httpClient.newCall(req).execute().close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to post TV log to $url", e)
+        }
     }
 
     fun registerTv(baseUrl: String): Boolean {

@@ -72,6 +72,7 @@ object TvWebServer {
                 when (uri.path) {
                     "/play" -> handlePlay(context, socket, uri)
                     "/config" -> handleConfig(socket, uri)
+                    "/status" -> handleStatus(socket)
                     else -> writeResponse(socket, "404 Not Found", """{"error":"not found"}""")
                 }
             } catch (e: Exception) {
@@ -113,6 +114,11 @@ object TvWebServer {
     private fun handleConfig(socket: Socket, uri: Uri) {
         AppConfig.updateFromUri(uri)
         writeResponse(socket, "200 OK", """{"status":"success"}""")
+    }
+
+    private fun handleStatus(socket: Socket) {
+        val json = ninja.nwgat.directstreamer.player.TvNormStatus.toJson().toString()
+        writeResponse(socket, "200 OK", json)
     }
 
     private fun writeResponse(socket: Socket, status: String, body: String) {

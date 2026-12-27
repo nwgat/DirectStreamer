@@ -628,6 +628,7 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 		if info, ok := ParseEBUR128Summary(ffmpegStderr.String()); ok {
 			return &info, nil
 		}
+		log.Printf("⚠️ Could not parse ebur128 loudness summary for %s (stderr tail: %s)", filepath.Base(inputPath), tailLines(ffmpegStderr.String(), 4))
 	}
 	return nil, nil
 }
@@ -655,6 +656,7 @@ func defaultEncodeWithLoudness(ctx context.Context, inputPath, outputPath string
 		if info, ok := ParseEBUR128Summary(stderr.String()); ok {
 			return &info, nil
 		}
+		log.Printf("⚠️ Could not parse ebur128 loudness summary for %s (stderr tail: %s)", filepath.Base(inputPath), tailLines(stderr.String(), 4))
 	}
 	return nil, nil
 }
