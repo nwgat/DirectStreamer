@@ -22,7 +22,9 @@ class DirectStreamerRenderersFactory(
     context: Context,
     private val hdrType: String,
     private val audioLufs: Float? = null,
-    private val audioPeak: Float? = null
+    private val audioPeak: Float? = null,
+    private val fileLabel: String = "",
+    private val backendBaseUrl: String? = null
 ) : DefaultRenderersFactory(context) {
 
     companion object {
@@ -52,16 +54,33 @@ class DirectStreamerRenderersFactory(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioTrackBufferSizeProvider(bufferSizeProvider)
 
-        val useClientNorm = AppConfig.audioNormMode == "client" && !AppConfig.tunneling
-        if (useClientNorm && audioLufs != null) {
-            val processor = LoudnessAudioProcessor(
-                enabled = true,
-                trackLufs = audioLufs,
-                trackPeakDbfs = audioPeak,
-                targetLufs = AppConfig.tvNormTargetLufs,
-                limiterEnabled = AppConfig.tvNormLimiter
-            )
-            sinkBuilder.setAudioProcessors(arrayOf<AudioProcessor>(processor))
+        when {
+            AppConfig.audioNormMode != "client" -> {
+                TvNormStatus.reportBypassed(
+                    backendBaseUrl,
+                    fileLabel,
+                    "enc_audio_norm=${AppConfig.audioNormMode}",
+                    notifyBackend = false
+                )
+            }
+            AppConfig.tunneling -> {
+                TvNormStatus.reportBypassed(backendBaseUrl, fileLabel, "tunneling enabled")
+            }
+            audioLufs == null -> {
+                TvNormStatus.reportBypassed(backendBaseUrl, fileLabel, "no audio_lufs metadata")
+            }
+            else -> {
+                val processor = LoudnessAudioProcessor(
+                    enabled = true,
+                    trackLufs = audioLufs,
+                    trackPeakDbfs = audioPeak,
+                    targetLufs = AppConfig.tvNormTargetLufs,
+                    limiterEnabled = AppConfig.tvNormLimiter,
+                    fileLabel = fileLabel,
+                    backendBaseUrl = backendBaseUrl
+                )
+                sinkBuilder.setAudioProcessors(arrayOf<AudioProcessor>(processor))
+            }
         }
 
         return sinkBuilder.build()

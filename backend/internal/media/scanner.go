@@ -291,7 +291,7 @@ func (s *Scanner) BuildFileList() {
 				peak := loud.Peak
 				audioLUFS = &lufs
 				audioPeak = &peak
-			} else if !enqueuedTranscode && cfg.EncAudio != "ondemand" {
+			} else if !enqueuedTranscode && (cfg.EncAudio != "ondemand" || audioURL != "") {
 				s.transcoder.EnqueueAnalyze(path, cleanPath, info)
 			}
 		}

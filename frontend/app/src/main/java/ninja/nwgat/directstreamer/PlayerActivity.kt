@@ -240,6 +240,23 @@ class PlayerActivity : AppCompatActivity() {
         return if (value.isFinite()) value else null
     }
 
+    private fun resolveBackendBaseUrl(streamUrl: String): String {
+        val saved = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getString("backend_url", null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.contains("127.0.0.1") }
+        if (saved != null) return saved
+
+        val parsed = Uri.parse(streamUrl)
+        val scheme = parsed.scheme
+        val host = parsed.host
+        if (!scheme.isNullOrEmpty() && !host.isNullOrEmpty()) {
+            val portPart = if (parsed.port > 0) ":${parsed.port}" else ""
+            return "$scheme://$host$portPart"
+        }
+        return BuildConfig.BACKEND_URL
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -297,7 +314,16 @@ class PlayerActivity : AppCompatActivity() {
             .setBackBuffer(0, false)
             .build()
 
-        val renderersFactory = DirectStreamerRenderersFactory(this, hdrType, audioLufs, audioPeak)
+        val fileLabel = Uri.parse(url).lastPathSegment ?: url
+        val backendBaseUrl = resolveBackendBaseUrl(url)
+        val renderersFactory = DirectStreamerRenderersFactory(
+            this,
+            hdrType,
+            audioLufs,
+            audioPeak,
+            fileLabel,
+            backendBaseUrl
+        )
         val mediaSourceFactory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
 
         val trackSelector = DefaultTrackSelector(this)

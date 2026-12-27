@@ -79,6 +79,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/audio/encode", s.handleAudioEncode)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
 	s.mux.HandleFunc("/api/tv/register", s.handleTVRegister)
+	s.mux.HandleFunc("/api/tv/log", s.handleTVLog)
+	s.mux.HandleFunc("/api/tv/status", s.handleTVStatus)
 	if s.deps.Relay != nil {
 		s.mux.HandleFunc("/api/local-stream/ws", s.deps.Relay.HandleWS)
 		s.mux.HandleFunc("/api/local-stream/push/", s.deps.Relay.HandlePush)
@@ -379,6 +381,120 @@ func (s *Server) handleTVRegister(w http.ResponseWriter, r *http.Request) {
 		"status": "success",
 		"tv_ip":  tvIP,
 	})
+}
+
+type tvLogPayload struct {
+	Event      string   `json:"event"`
+	Message    string   `json:"message"`
+	Active     bool     `json:"active"`
+	Reason     string   `json:"reason"`
+	Mode       string   `json:"mode"`
+	File       string   `json:"file"`
+	TrackLUFS  *float64 `json:"track_lufs"`
+	TrackPeak  *float64 `json:"track_peak"`
+	TargetLUFS *float64 `json:"target_lufs"`
+	GainDB     *float64 `json:"gain_db"`
+	Limiter    bool     `json:"limiter"`
+	Tunneling  bool     `json:"tunneling"`
+	Encoding   string   `json:"encoding"`
+	SampleRate int      `json:"sample_rate"`
+	Channels   int      `json:"channels"`
+}
+
+func (s *Server) handleTVLog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Content-Type", "application/json")
+
+	switch r.Method {
+	case http.MethodOptions:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodPost:
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var payload tvLogPayload
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&payload); err != nil {
+		http.Error(w, "Bad JSON", http.StatusBadRequest)
+		return
+	}
+
+	if payload.Event == "tv_norm" {
+		fileLabel := strings.TrimSpace(payload.File)
+		if fileLabel == "" {
+			fileLabel = "stream"
+		}
+		if payload.Active {
+			var trackLufs, trackPeak, targetLufs, gainDb float64
+			if payload.TrackLUFS != nil {
+				trackLufs = *payload.TrackLUFS
+			}
+			if payload.TrackPeak != nil {
+				trackPeak = *payload.TrackPeak
+			}
+			if payload.TargetLUFS != nil {
+				targetLufs = *payload.TargetLUFS
+			}
+			if payload.GainDB != nil {
+				gainDb = *payload.GainDB
+			}
+			enc := payload.Encoding
+			if enc == "" {
+				enc = "PCM"
+			}
+			log.Printf("🔊 [TV-NORM] ACTIVE (%s): track=%.1f LUFS (peak=%.1f dBFS) -> target=%.1f LUFS, gain=%+.1f dB, limiter=%t, pcm=%s %dHz %dch",
+				fileLabel, trackLufs, trackPeak, targetLufs, gainDb, payload.Limiter, enc, payload.SampleRate, payload.Channels)
+		} else {
+			reason := strings.TrimSpace(payload.Reason)
+			if reason == "" {
+				reason = "disabled"
+			}
+			mode := payload.Mode
+			if mode == "" {
+				mode = "unknown"
+			}
+			log.Printf("🔇 [TV-NORM] BYPASSED (%s): reason=%s (mode=%s, tunneling=%t)",
+				fileLabel, reason, mode, payload.Tunneling)
+		}
+	} else if msg := strings.TrimSpace(payload.Message); msg != "" {
+		log.Printf("📺 [TV] %s", msg)
+	}
+
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func (s *Server) handleTVStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	tvIP := s.deps.ConfigStore.Get().TvIP
+	if tvIP == "" || tvIP == "0.0.0.0" {
+		http.Error(w, "TV_IP not configured in settings", http.StatusInternalServerError)
+		return
+	}
+
+	resp, err := s.deps.HTTPClient.Get(fmt.Sprintf("http://%s:8080/status", tvIP))
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to reach TV at %s:8080: %v", tvIP, err), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16384))
+	if err != nil {
+		http.Error(w, "Failed to read TV status", http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(body)
 }
 
 func clientIP(r *http.Request) string {
