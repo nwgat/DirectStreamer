@@ -92,6 +92,12 @@ object TvWebServer {
             uri.getQueryParameter("sub")?.let { putExtra(PlayerActivity.EXTRA_SUBTITLE_URL, it) }
             uri.getQueryParameter("hdr")?.let { putExtra(PlayerActivity.EXTRA_HDR_TYPE, it) }
             uri.getQueryParameter("audio")?.let { putExtra(PlayerActivity.EXTRA_AUDIO_URL, it) }
+            uri.getQueryParameter("lufs")?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {
+                putExtra(PlayerActivity.EXTRA_AUDIO_LUFS, it)
+            }
+            uri.getQueryParameter("peak")?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {
+                putExtra(PlayerActivity.EXTRA_AUDIO_PEAK, it)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         try {

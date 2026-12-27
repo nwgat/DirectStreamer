@@ -92,6 +92,12 @@ class BackendClient(
 
             val title = obj.optString("title", "").takeIf { it.isNotEmpty() }
             val imdbId = obj.optString("imdb_id", "").takeIf { it.isNotEmpty() }
+            val audioLufs = if (obj.has("audio_lufs") && !obj.isNull("audio_lufs")) {
+                obj.optDouble("audio_lufs", Double.NaN).takeIf { !it.isNaN() }?.toFloat()
+            } else null
+            val audioPeak = if (obj.has("audio_peak") && !obj.isNull("audio_peak")) {
+                obj.optDouble("audio_peak", Double.NaN).takeIf { !it.isNaN() }?.toFloat()
+            } else null
 
             files.add(
                 FileItem(
@@ -103,6 +109,8 @@ class BackendClient(
                     imdbId = imdbId,
                     subtitleUrl = subUrl,
                     audioUrl = audioUrl,
+                    audioLufs = audioLufs,
+                    audioPeak = audioPeak,
                     posterUrl = posterUrl
                 )
             )

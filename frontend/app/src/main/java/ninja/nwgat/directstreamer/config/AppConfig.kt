@@ -9,6 +9,9 @@ object AppConfig {
     @Volatile var dvforce: String = "yes"
     @Volatile var tunneling: Boolean = false
     @Volatile var subtitles: String = "always"
+    @Volatile var audioNormMode: String = "no"
+    @Volatile var tvNormTargetLufs: Float = -14f
+    @Volatile var tvNormLimiter: Boolean = true
     @Volatile var viewMode: String = "list"
     @Volatile var onConfigChanged: (() -> Unit)? = null
 
@@ -18,6 +21,13 @@ object AppConfig {
         dvforce = json.optString("dvforce", "yes").lowercase()
         tunneling = json.optString("tunneling", "no") == "yes"
         subtitles = json.optString("subtitles", "always")
+        audioNormMode = normalizeNormMode(json.optString("enc_audio_norm", "no"))
+        json.optString("tv_norm_target", "").toFloatOrNull()?.let {
+            if (it.isFinite() && it in -30f..-6f) tvNormTargetLufs = it
+        }
+        if (json.has("tv_norm_limiter")) {
+            tvNormLimiter = json.optString("tv_norm_limiter", "yes") != "no"
+        }
         val mode = json.optString("view_mode", "").lowercase()
         if (mode == "list" || mode == "poster") {
             viewMode = mode
@@ -35,9 +45,27 @@ object AppConfig {
         uri.getQueryParameter("subtitles")?.let {
             if (it == "always" || it == "off") subtitles = it
         }
+        uri.getQueryParameter("enc_audio_norm")?.let {
+            audioNormMode = normalizeNormMode(it)
+        }
+        uri.getQueryParameter("tv_norm_target")?.toFloatOrNull()?.let {
+            if (it.isFinite() && it in -30f..-6f) tvNormTargetLufs = it
+        }
+        uri.getQueryParameter("tv_norm_limiter")?.let {
+            tvNormLimiter = (it != "no")
+        }
         uri.getQueryParameter("view_mode")?.lowercase()?.let {
             if (it == "list" || it == "poster") viewMode = it
         }
         onConfigChanged?.invoke()
+    }
+
+    private fun normalizeNormMode(raw: String): String {
+        return when (raw.trim().lowercase()) {
+            "client", "ebur128" -> "client"
+            "dynaudnorm" -> "dynaudnorm"
+            "yes", "loudnorm" -> "loudnorm"
+            else -> "no"
+        }
     }
 }

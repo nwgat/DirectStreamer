@@ -19,23 +19,28 @@ import (
 	"directstreamer/internal/config"
 )
 
-// Job represents a single audio transcoding request.
+// Job represents a single audio transcoding or loudness-analysis request.
 type Job struct {
-	InputPath string
-	CleanPath string
-	CacheName string
-	Cfg       config.AppConfig
+	InputPath   string
+	CleanPath   string
+	CacheName   string
+	Size        int64
+	ModTimeUnix int64
+	AnalyzeOnly bool
+	Cfg         config.AppConfig
 }
 
 // Transcoder manages background ffmpeg audio transcoding with output verification.
 type Transcoder struct {
-	cacheDir    string
-	onComplete  func()
-	workers     int
-	workersFunc func() int
+	cacheDir      string
+	onComplete    func()
+	workers       int
+	workersFunc   func() int
+	loudnessCache *LoudnessCache
 
-	encodeFunc func(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error
-	verifyFunc func(ctx context.Context, filePath string) error
+	encodeFunc  func(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error
+	verifyFunc  func(ctx context.Context, filePath string) error
+	analyzeFunc func(ctx context.Context, inputPath string) (LoudnessInfo, error)
 
 	mu       sync.Mutex
 	inFlight map[string]struct{}
@@ -66,15 +71,33 @@ func ResolveWorkers(raw string, numCPU int) int {
 // NewTranscoder creates a Transcoder storing verified outputs in cacheDir.
 func NewTranscoder(cacheDir string, onComplete func()) *Transcoder {
 	t := &Transcoder{
-		cacheDir:   cacheDir,
-		onComplete: onComplete,
-		workers:    defaultWorkers(runtime.NumCPU()),
-		inFlight:   make(map[string]struct{}),
-		queue:      make(chan Job, 256),
+		cacheDir:    cacheDir,
+		onComplete:  onComplete,
+		workers:     defaultWorkers(runtime.NumCPU()),
+		inFlight:    make(map[string]struct{}),
+		queue:       make(chan Job, 256),
+		verifyFunc:  VerifyAudioFile,
+		analyzeFunc: AnalyzeLoudness,
 	}
-	t.encodeFunc = defaultEncode
-	t.verifyFunc = VerifyAudioFile
 	return t
+}
+
+// SetLoudnessCache attaches a persistent LoudnessCache for EBU R128 metadata.
+func (t *Transcoder) SetLoudnessCache(cache *LoudnessCache) {
+	t.mu.Lock()
+	t.loudnessCache = cache
+	t.mu.Unlock()
+}
+
+// LookupLoudness returns cached EBU R128 loudness metadata for cleanPath if available.
+func (t *Transcoder) LookupLoudness(cleanPath string, info os.FileInfo) (LoudnessInfo, bool) {
+	t.mu.Lock()
+	cache := t.loudnessCache
+	t.mu.Unlock()
+	if cache == nil {
+		return LoudnessInfo{}, false
+	}
+	return cache.Get(cleanPath, info.Size(), info.ModTime().Unix())
 }
 
 // SetWorkersFunc configures a dynamic function that returns the maximum concurrent jobs.
@@ -169,11 +192,14 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 		strings.TrimSpace(cfg.EncAudioCh),
 	)
 	sumKey := key
-	if normalizeLoudness(cfg.EncAudioNorm) {
+	switch normalizeMode(cfg.EncAudioNorm) {
+	case "loudnorm":
 		sumKey += "|norm=yes"
 		if codec == "flac" {
 			sumKey += "|ar=48000"
 		}
+	case "dynaudnorm":
+		sumKey += "|norm=dynaudnorm"
 	}
 	sum := sha256.Sum256([]byte(sumKey))
 	if codec == "flac" {
@@ -208,10 +234,12 @@ func (t *Transcoder) Enqueue(inputPath, cleanPath string, info os.FileInfo, cfg 
 	t.mu.Unlock()
 
 	job := Job{
-		InputPath: inputPath,
-		CleanPath: cleanPath,
-		CacheName: cacheName,
-		Cfg:       cfg,
+		InputPath:   inputPath,
+		CleanPath:   cleanPath,
+		CacheName:   cacheName,
+		Size:        info.Size(),
+		ModTimeUnix: info.ModTime().Unix(),
+		Cfg:         cfg,
 	}
 
 	select {
@@ -224,12 +252,69 @@ func (t *Transcoder) Enqueue(inputPath, cleanPath string, info os.FileInfo, cfg 
 	}
 }
 
+// EnqueueAnalyze schedules a standalone EBU R128 loudness scan for a file if not already cached or queued.
+func (t *Transcoder) EnqueueAnalyze(inputPath, cleanPath string, info os.FileInfo) {
+	if _, ok := t.LookupLoudness(cleanPath, info); ok {
+		return
+	}
+	flightKey := "analyze:" + LoudnessKey(cleanPath, info.Size(), info.ModTime().Unix())
+	t.mu.Lock()
+	if _, active := t.inFlight[flightKey]; active {
+		t.mu.Unlock()
+		return
+	}
+	t.inFlight[flightKey] = struct{}{}
+	t.mu.Unlock()
+
+	job := Job{
+		InputPath:   inputPath,
+		CleanPath:   cleanPath,
+		CacheName:   flightKey,
+		Size:        info.Size(),
+		ModTimeUnix: info.ModTime().Unix(),
+		AnalyzeOnly: true,
+	}
+
+	select {
+	case t.queue <- job:
+	default:
+		t.mu.Lock()
+		delete(t.inFlight, flightKey)
+		t.mu.Unlock()
+		log.Printf("⚠️ Audio analysis queue full, skipping: %s", cleanPath)
+	}
+}
+
+func (t *Transcoder) saveLoudness(job Job, info LoudnessInfo) {
+	t.mu.Lock()
+	cache := t.loudnessCache
+	t.mu.Unlock()
+	if cache != nil {
+		cache.Set(job.CleanPath, job.Size, job.ModTimeUnix, info)
+	}
+}
+
 func (t *Transcoder) processJob(ctx context.Context, job Job) {
 	defer func() {
 		t.mu.Lock()
 		delete(t.inFlight, job.CacheName)
 		t.mu.Unlock()
 	}()
+
+	if job.AnalyzeOnly {
+		log.Printf("🔊 Analyzing audio loudness (ebur128): %s", job.CleanPath)
+		info, err := t.analyzeFunc(ctx, job.InputPath)
+		if err != nil {
+			log.Printf("❌ Audio loudness analysis failed for %s: %v", job.CleanPath, err)
+			return
+		}
+		t.saveLoudness(job, info)
+		log.Printf("✅ Audio loudness analyzed: %s (I=%.1f LUFS, Peak=%.1f dBFS)", job.CleanPath, info.LUFS, info.Peak)
+		if t.onComplete != nil {
+			t.onComplete()
+		}
+		return
+	}
 
 	finalPath := filepath.Join(t.cacheDir, job.CacheName)
 	if stat, err := os.Stat(finalPath); err == nil && stat.Size() > 0 {
@@ -245,19 +330,30 @@ func (t *Transcoder) processJob(ctx context.Context, job Job) {
 	tmpPath := strings.TrimSuffix(finalPath, ext) + ".tmp" + ext
 	_ = os.Remove(tmpPath)
 
-	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%t)",
+	log.Printf("🎵 Transcoding audio: %s (codec=%s, bitrate=%s, bitdepth=%s, ch=%s, norm=%s)",
 		job.CleanPath,
 		normalizeCodec(job.Cfg.EncAudioCodec),
 		job.Cfg.EncAudioBitrate,
 		job.Cfg.EncAudioBitdepth,
 		job.Cfg.EncAudioCh,
-		normalizeLoudness(job.Cfg.EncAudioNorm),
+		normalizeMode(job.Cfg.EncAudioNorm),
 	)
 
-	if err := t.encodeFunc(ctx, job.InputPath, tmpPath, job.Cfg); err != nil {
-		_ = os.Remove(tmpPath)
-		log.Printf("❌ Audio transcode failed for %s: %v", job.CleanPath, err)
-		return
+	var measured *LoudnessInfo
+	if t.encodeFunc != nil {
+		if err := t.encodeFunc(ctx, job.InputPath, tmpPath, job.Cfg); err != nil {
+			_ = os.Remove(tmpPath)
+			log.Printf("❌ Audio transcode failed for %s: %v", job.CleanPath, err)
+			return
+		}
+	} else {
+		info, err := defaultEncodeWithLoudness(ctx, job.InputPath, tmpPath, job.Cfg)
+		if err != nil {
+			_ = os.Remove(tmpPath)
+			log.Printf("❌ Audio transcode failed for %s: %v", job.CleanPath, err)
+			return
+		}
+		measured = info
 	}
 
 	if err := t.verifyFunc(ctx, tmpPath); err != nil {
@@ -272,7 +368,12 @@ func (t *Transcoder) processJob(ctx context.Context, job Job) {
 		return
 	}
 
-	log.Printf("✅ Audio transcoded & verified: %s -> %s", job.CleanPath, job.CacheName)
+	if measured != nil {
+		t.saveLoudness(job, *measured)
+		log.Printf("✅ Audio transcoded & verified: %s -> %s (I=%.1f LUFS, Peak=%.1f dBFS)", job.CleanPath, job.CacheName, measured.LUFS, measured.Peak)
+	} else {
+		log.Printf("✅ Audio transcoded & verified: %s -> %s", job.CleanPath, job.CacheName)
+	}
 	if t.onComplete != nil {
 		t.onComplete()
 	}
@@ -293,16 +394,38 @@ func normalizeCodec(raw string) string {
 	}
 }
 
-func normalizeLoudness(raw string) bool {
-	return strings.EqualFold(strings.TrimSpace(raw), "yes")
+// NormalizeMode maps configured enc_audio_norm values to canonical mode names:
+// "no", "loudnorm", "dynaudnorm", or "client".
+func NormalizeMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "yes", "loudnorm":
+		return "loudnorm"
+	case "dynaudnorm":
+		return "dynaudnorm"
+	case "client", "ebur128":
+		return "client"
+	default:
+		return "no"
+	}
+}
+
+func normalizeMode(raw string) string {
+	return NormalizeMode(raw)
 }
 
 func buildAudioFilters(cfg config.AppConfig) ([]string, bool) {
 	var filters []string
-	if normalizeLoudness(cfg.EncAudioNorm) {
+	switch normalizeMode(cfg.EncAudioNorm) {
+	case "loudnorm":
 		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
 		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
 		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
+	case "dynaudnorm":
+		filters = append(filters, "dynaudnorm=f=150:g=15:m=5:p=0.9")
+	case "client":
+		// Pass-through EBU R128 loudness & sample-peak measurement in the same decode pass
+		// without altering audio samples; gain/limiting is applied on the Android TV player.
+		filters = append(filters, "ebur128=peak=sample:framelog=quiet")
 	}
 
 	ch := strings.TrimSpace(cfg.EncAudioCh)
@@ -313,17 +436,24 @@ func buildAudioFilters(cfg config.AppConfig) ([]string, bool) {
 	return filters, is21
 }
 
+func ffmpegLogArgs(cfg config.AppConfig) []string {
+	if normalizeMode(cfg.EncAudioNorm) == "client" {
+		return []string{"-hide_banner", "-nostats", "-v", "info"}
+	}
+	return []string{"-v", "error"}
+}
+
 // BuildFFmpegArgs constructs the ffmpeg command arguments for transcoding the primary audio track.
 func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []string {
 	codec := normalizeCodec(cfg.EncAudioCodec)
-	args := []string{
-		"-y",
-		"-v", "error",
+	args := []string{"-y"}
+	args = append(args, ffmpegLogArgs(cfg)...)
+	args = append(args,
 		"-i", inputPath,
 		"-map", "0:a:0",
 		"-vn", "-sn", "-dn",
 		"-c:a", codec,
-	}
+	)
 
 	if codec == "opus" {
 		args = append(args, "-strict", "-2")
@@ -369,13 +499,13 @@ func BuildFFmpegArgs(inputPath, outputPath string, cfg config.AppConfig) []strin
 // BuildFFmpegWavArgs constructs ffmpeg arguments that decode the primary audio track
 // to a WAV stream on stdout for piping into the multithreaded flac encoder.
 func BuildFFmpegWavArgs(inputPath string, cfg config.AppConfig) []string {
-	args := []string{
-		"-y",
-		"-v", "error",
+	args := []string{"-y"}
+	args = append(args, ffmpegLogArgs(cfg)...)
+	args = append(args,
 		"-i", inputPath,
 		"-map", "0:a:0",
 		"-vn", "-sn", "-dn",
-	}
+	)
 
 	filters, is21 := buildAudioFilters(cfg)
 	if len(filters) > 0 {
@@ -443,13 +573,13 @@ func lowPriorityCmd(ctx context.Context, name string, args ...string) *exec.Cmd 
 	return exec.CommandContext(ctx, name, args...)
 }
 
-func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig, threads int) error {
+func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig, threads int) (*LoudnessInfo, error) {
 	pipeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return fmt.Errorf("pipe failed: %w", err)
+		return nil, fmt.Errorf("pipe failed: %w", err)
 	}
 
 	ffmpegCmd := lowPriorityCmd(pipeCtx, "ffmpeg", BuildFFmpegWavArgs(inputPath, cfg)...)
@@ -464,7 +594,7 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 	if err := ffmpegCmd.Start(); err != nil {
 		_ = pr.Close()
 		_ = pw.Close()
-		return fmt.Errorf("ffmpeg start failed: %w", err)
+		return nil, fmt.Errorf("ffmpeg start failed: %w", err)
 	}
 	_ = pw.Close()
 
@@ -472,7 +602,7 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 		_ = pr.Close()
 		cancel()
 		_ = ffmpegCmd.Wait()
-		return fmt.Errorf("flac start failed: %w", err)
+		return nil, fmt.Errorf("flac start failed: %w", err)
 	}
 	_ = pr.Close()
 
@@ -480,23 +610,29 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 	flacErr := flacCmd.Wait()
 
 	if ffmpegErr != nil {
-		msg := strings.TrimSpace(ffmpegStderr.String())
+		msg := tailLines(ffmpegStderr.String(), 8)
 		if msg != "" {
-			return fmt.Errorf("ffmpeg pipe failed: %w: %s", ffmpegErr, msg)
+			return nil, fmt.Errorf("ffmpeg pipe failed: %w: %s", ffmpegErr, msg)
 		}
-		return fmt.Errorf("ffmpeg pipe failed: %w", ffmpegErr)
+		return nil, fmt.Errorf("ffmpeg pipe failed: %w", ffmpegErr)
 	}
 	if flacErr != nil {
 		msg := strings.TrimSpace(flacStderr.String())
 		if msg != "" {
-			return fmt.Errorf("flac encode failed: %w: %s", flacErr, msg)
+			return nil, fmt.Errorf("flac encode failed: %w: %s", flacErr, msg)
 		}
-		return fmt.Errorf("flac encode failed: %w", flacErr)
+		return nil, fmt.Errorf("flac encode failed: %w", flacErr)
 	}
-	return nil
+
+	if normalizeMode(cfg.EncAudioNorm) == "client" {
+		if info, ok := ParseEBUR128Summary(ffmpegStderr.String()); ok {
+			return &info, nil
+		}
+	}
+	return nil, nil
 }
 
-func defaultEncode(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) error {
+func defaultEncodeWithLoudness(ctx context.Context, inputPath, outputPath string, cfg config.AppConfig) (*LoudnessInfo, error) {
 	if normalizeCodec(cfg.EncAudioCodec) == "flac" {
 		if _, err := exec.LookPath("flac"); err == nil {
 			numCPU := runtime.NumCPU()
@@ -509,13 +645,18 @@ func defaultEncode(ctx context.Context, inputPath, outputPath string, cfg config
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := tailLines(stderr.String(), 8)
 		if msg != "" {
-			return fmt.Errorf("%w: %s", err, msg)
+			return nil, fmt.Errorf("%w: %s", err, msg)
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	if normalizeMode(cfg.EncAudioNorm) == "client" {
+		if info, ok := ParseEBUR128Summary(stderr.String()); ok {
+			return &info, nil
+		}
+	}
+	return nil, nil
 }
 
 type ffprobeResult struct {

@@ -31,6 +31,7 @@ func main() {
 	port := getEnv("PORT", "8282")
 	configPath := getEnv("CONFIG_PATH", "/ds-data/config.json")
 	imdbCachePath := getEnv("IMDB_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "imdb-cache.json"))
+	loudnessCachePath := getEnv("LOUDNESS_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "loudness-cache.json"))
 	audioCacheDir := getEnv("AUDIO_CACHE_DIR", "/ds-data/audio-cache")
 	publicDir := getEnv("PUBLIC_DIR", "/app/public")
 	webosKeyFile := getEnv("WEBOS_KEY_FILE", "/ds-data/.lgtv_key")
@@ -39,6 +40,7 @@ func main() {
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
 	scanner.SetTitleResolver(media.NewTitleResolver(imdbCachePath))
 	transcoder := audio.NewTranscoder(audioCacheDir, scanner.TriggerRebuild)
+	transcoder.SetLoudnessCache(audio.NewLoudnessCache(loudnessCachePath))
 	transcoder.SetWorkersFunc(func() int {
 		return audio.ResolveWorkers(cfgStore.Get().EncAudioWorkers, runtime.NumCPU())
 	})
