@@ -103,14 +103,15 @@ func IsFolderHidden(folderName, hiddenList string) bool {
 
 // Scanner indexes a media directory, caches probe metadata, and watches for filesystem changes.
 type Scanner struct {
-	mediaDir    string
-	hostIP      string
-	hostPort    string
-	cfgStore    *config.Store
-	transcoder  *audio.Transcoder
-	probeFunc   func(string) ProbeResult
-	titleLookup func(context.Context, string) string
-	debounceDur time.Duration
+	mediaDir        string
+	hostIP          string
+	hostPort        string
+	cfgStore        *config.Store
+	transcoder      *audio.Transcoder
+	probeFunc       func(string) ProbeResult
+	posterProbeFunc func(string) (EmbeddedPoster, bool)
+	titleLookup     func(context.Context, string) string
+	debounceDur     time.Duration
 
 	cacheMu     sync.RWMutex
 	cachedJSON  []byte
@@ -124,14 +125,15 @@ type Scanner struct {
 func NewScanner(mediaDir, hostIP, hostPort string, cfgStore *config.Store) *Scanner {
 	resolver := NewTitleResolver("")
 	return &Scanner{
-		mediaDir:    mediaDir,
-		hostIP:      hostIP,
-		hostPort:    hostPort,
-		cfgStore:    cfgStore,
-		probeFunc:   ProbeMedia,
-		titleLookup: resolver.Resolve,
-		debounceDur: 2 * time.Second,
-		probeCache:  make(map[string]ProbeResult),
+		mediaDir:        mediaDir,
+		hostIP:          hostIP,
+		hostPort:        hostPort,
+		cfgStore:        cfgStore,
+		probeFunc:       ProbeMedia,
+		posterProbeFunc: FindEmbeddedPoster,
+		titleLookup:     resolver.Resolve,
+		debounceDur:     2 * time.Second,
+		probeCache:      make(map[string]ProbeResult),
 	}
 }
 
@@ -197,6 +199,11 @@ func (s *Scanner) SetProbeFunc(fn func(string) string) {
 // SetMediaProbeFunc overrides the full media probing function (useful for tests).
 func (s *Scanner) SetMediaProbeFunc(fn func(string) ProbeResult) {
 	s.probeFunc = fn
+}
+
+// SetPosterProbeFunc overrides the MKV embedded poster probing function (useful for tests).
+func (s *Scanner) SetPosterProbeFunc(fn func(string) (EmbeddedPoster, bool)) {
+	s.posterProbeFunc = fn
 }
 
 // CachedFilesJSON returns the latest serialized JSON list of media files.
@@ -297,6 +304,17 @@ func (s *Scanner) BuildFileList() {
 		}
 
 		probe := s.resolveProbe(cleanPath, path)
+		if posterURL == "" && cfg.MkvPoster == "yes" && ext == ".mkv" {
+			if !probe.PosterChecked && s.posterProbeFunc != nil {
+				if _, ok := s.posterProbeFunc(path); ok {
+					probe.HasMKVPoster = true
+				}
+				probe.PosterChecked = true
+			}
+			if probe.HasMKVPoster {
+				posterURL = s.buildPosterURL(cleanPath)
+			}
+		}
 		localProbe[cleanPath] = probe
 
 		var title string
@@ -360,6 +378,15 @@ func (s *Scanner) buildAudioCacheURL(fileName string) string {
 		Scheme: "http",
 		Host:   s.hostIP + ":" + s.hostPort,
 		Path:   "/audio-cache/" + fileName,
+	}
+	return u.String()
+}
+
+func (s *Scanner) buildPosterURL(cleanPath string) string {
+	u := url.URL{
+		Scheme: "http",
+		Host:   s.hostIP + ":" + s.hostPort,
+		Path:   "/poster/" + cleanPath,
 	}
 	return u.String()
 }

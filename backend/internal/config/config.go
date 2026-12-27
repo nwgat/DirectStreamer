@@ -34,6 +34,7 @@ type AppConfig struct {
 	TvNormTarget     string `json:"tv_norm_target"`
 	TvNormLimiter    string `json:"tv_norm_limiter"`
 	ViewMode         string `json:"view_mode"`
+	MkvPoster        string `json:"mkv_poster"`
 }
 
 // Default returns an AppConfig populated with safe fallback defaults.
@@ -60,6 +61,7 @@ func Default() AppConfig {
 		TvNormTarget:     "-14",
 		TvNormLimiter:    "yes",
 		ViewMode:         "list",
+		MkvPoster:        "no",
 	}
 }
 
