@@ -51,6 +51,12 @@ class PlayerActivity : AppCompatActivity() {
         private const val DECODER_FLUSH_RETRY_DELAY_MS = 1500L
         private const val SEEK_DEBOUNCE_MS = 800L
         private const val SEEK_INCREMENT_MS = 15000L
+        private const val POST_SEEK_SETTLE_DELAY_MS = 250L
+        private const val POST_SEEK_PROGRESS_CHECK_DELAY_MS = 1000L
+        private const val POST_SEEK_NUDGE_VERIFY_DELAY_MS = 2000L
+        private const val POST_SEEK_BUFFERING_STALL_MS = 4000L
+        private const val POST_SEEK_MIN_ADVANCE_MS = 100L
+        private const val POST_SEEK_BUFFERING_MIN_BUFFERED_MS = 5000L
         private const val TRACK_APPLY_DEBOUNCE_MS = 400L
         private const val TRACK_HOLD_REPEAT_INTERVAL_MS = 120L
         private const val OSD_HIDE_DELAY_MS = 2000L
@@ -76,6 +82,7 @@ class PlayerActivity : AppCompatActivity() {
         .build()
 
     private val playbackHandler = Handler(Looper.getMainLooper())
+    private val seekHandler = Handler(Looper.getMainLooper())
     private val trackHandler = Handler(Looper.getMainLooper())
     private val osdHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable { osdToast.visibility = View.GONE }
@@ -83,6 +90,13 @@ class PlayerActivity : AppCompatActivity() {
     private var isFirstFrameRendered = false
     private var retryCount = 0
     private var pendingSeekPositionMs = C.TIME_UNSET
+    private var seekGeneration = 0L
+    private var awaitingPostSeekProgress = false
+    private var hasNudgedCurrentSeek = false
+    private var lastSeekTargetMs = C.TIME_UNSET
+    private var isNudgingPlayback = false
+    private var firstFrameWatchdogRunnable: Runnable? = null
+    private var postSeekWatchdogRunnable: Runnable? = null
 
     private inner class TrackCycler(
         private val trackType: Int,
@@ -156,16 +170,46 @@ class PlayerActivity : AppCompatActivity() {
     private val audioCycler = TrackCycler(C.TRACK_TYPE_AUDIO, "Audio", allowDisable = false)
 
     private val executeSeekRunnable = Runnable {
-        if (pendingSeekPositionMs != C.TIME_UNSET) {
-            val targetPos = pendingSeekPositionMs
-            pendingSeekPositionMs = C.TIME_UNSET
-            val activePlayer = player
-            if (activePlayer != null) {
-                activePlayer.seekTo(targetPos)
-            } else {
-                videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) }
-            }
+        commitPendingSeek(autoPlay = true)
+    }
+
+    private fun commitPendingSeek(autoPlay: Boolean) {
+        seekHandler.removeCallbacks(executeSeekRunnable)
+        val targetPos = pendingSeekPositionMs
+        if (targetPos == C.TIME_UNSET) return
+        pendingSeekPositionMs = C.TIME_UNSET
+        performSeek(targetPos, autoPlay)
+    }
+
+    private fun performSeek(targetPos: Long, autoPlay: Boolean) {
+        val activePlayer = player
+        if (activePlayer == null) {
+            videoUrl?.let { initializePlayer(it, subtitleUrl, audioUrl, targetPos) }
+            return
         }
+
+        cancelPostSeekWatchdog()
+        val gen = seekGeneration
+        lastSeekTargetMs = targetPos
+
+        if (activePlayer.playbackState == Player.STATE_IDLE) {
+            activePlayer.prepare()
+        }
+        if (autoPlay) {
+            awaitingPostSeekProgress = true
+            hasNudgedCurrentSeek = false
+            activePlayer.seekTo(targetPos)
+            activePlayer.play()
+            schedulePostSeekSettleCheck(activePlayer, gen, targetPos)
+        } else {
+            activePlayer.seekTo(targetPos)
+            activePlayer.pause()
+        }
+
+        android.util.Log.i(
+            "DirectStreamer",
+            "Seek -> ${formatTime(targetPos)} (autoPlay=$autoPlay, state=${activePlayer.playbackState}, playWhenReady=${activePlayer.playWhenReady})"
+        )
     }
 
     private fun isDolbyVisionTypeString(type: String): Boolean {
@@ -298,6 +342,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun initializePlayer(url: String, subUrl: String?, extAudioUrl: String?, startPositionMs: Long) {
         isFirstFrameRendered = false
+        cancelFirstFrameWatchdog()
+        cancelPostSeekWatchdog()
         playbackHandler.removeCallbacksAndMessages(null)
         playerView.visibility = View.VISIBLE
 
@@ -414,24 +460,52 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (awaitingPostSeekProgress && player === exoPlayer && pendingSeekPositionMs == C.TIME_UNSET) {
+                    android.util.Log.i(
+                        "DirectStreamer",
+                        "Post-seek state=$playbackState playWhenReady=${exoPlayer.playWhenReady} pos=${formatTime(exoPlayer.currentPosition)}"
+                    )
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            schedulePostSeekBufferingCheck(exoPlayer, seekGeneration, lastSeekTargetMs)
+                        }
+                        Player.STATE_READY -> {
+                            if (exoPlayer.playWhenReady) {
+                                schedulePostSeekProgressCheck(exoPlayer, seekGeneration, lastSeekTargetMs)
+                            }
+                        }
+                        Player.STATE_ENDED -> {
+                            cancelPostSeekWatchdog()
+                        }
+                    }
+                }
+
                 if (playbackState != Player.STATE_READY) return
-                var trackChanged = false
 
                 if (AppConfig.subtitles != "off" && subUrl != null && !hasForcedExternalSub) {
                     if (TrackManager.selectExternalSubtitle(exoPlayer)) {
                         hasForcedExternalSub = true
-                        trackChanged = true
                     }
                 }
 
                 if (extAudioUrl != null && !hasForcedExternalAudio) {
-                    if (TrackManager.selectExternalAudio(exoPlayer)) {
+                    val targetPos = if (startPositionMs > 0 && !hasSeekedForExternalAudio) {
+                        startPositionMs
+                    } else {
+                        exoPlayer.currentPosition
+                    }
+                    if (TrackManager.selectExternalAudio(exoPlayer, targetPos)) {
                         hasForcedExternalAudio = true
-                        trackChanged = true
+                        if (startPositionMs > 0 && !hasSeekedForExternalAudio) {
+                            hasSeekedForExternalAudio = true
+                            exoPlayer.play()
+                        }
+                        if (exoPlayer.playWhenReady && !isFirstFrameRendered) {
+                            scheduleFirstFrameWatchdog(startPositionMs)
+                        }
+                        return
                     }
                 }
-
-                if (trackChanged) return
 
                 if (startPositionMs > 0 && extAudioUrl != null && !hasSeekedForExternalAudio) {
                     hasSeekedForExternalAudio = true
@@ -445,10 +519,29 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                android.util.Log.i(
+                    "DirectStreamer",
+                    "playWhenReady=$playWhenReady reason=$reason state=${exoPlayer.playbackState}"
+                )
+                if (!playWhenReady && !isNudgingPlayback && !exoPlayer.playWhenReady) {
+                    cancelPostSeekWatchdog()
+                }
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    android.util.Log.w(
+                        "DirectStreamer",
+                        "Playback suppressed: reason=$playbackSuppressionReason"
+                    )
+                }
+            }
+
             override fun onRenderedFirstFrame() {
                 isFirstFrameRendered = true
                 retryCount = 0
-                playbackHandler.removeCallbacksAndMessages(null)
+                cancelFirstFrameWatchdog()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -515,23 +608,190 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun scheduleFirstFrameWatchdog(startPositionMs: Long) {
-        playbackHandler.postDelayed({
-            if (!isFirstFrameRendered && player != null) {
-                player?.pause()
-                player?.play()
-                playbackHandler.postDelayed({
-                    if (!isFirstFrameRendered) {
-                        showToast("Codec stalled in reclaim loop. Forcing surface reset...")
-                        retryPlayback(player?.currentPosition ?: startPositionMs)
-                    }
-                }, 2500)
+    private fun cancelFirstFrameWatchdog() {
+        firstFrameWatchdogRunnable?.let { playbackHandler.removeCallbacks(it) }
+        firstFrameWatchdogRunnable = null
+    }
+
+    private fun cancelPostSeekWatchdog() {
+        seekGeneration++
+        awaitingPostSeekProgress = false
+        hasNudgedCurrentSeek = false
+        postSeekWatchdogRunnable?.let { playbackHandler.removeCallbacks(it) }
+        postSeekWatchdogRunnable = null
+    }
+
+    private fun isPostSeekActive(exoPlayer: ExoPlayer, gen: Long): Boolean {
+        return awaitingPostSeekProgress &&
+            gen == seekGeneration &&
+            player === exoPlayer &&
+            pendingSeekPositionMs == C.TIME_UNSET &&
+            exoPlayer.playWhenReady
+    }
+
+    private fun nudgePlayback(exoPlayer: ExoPlayer) {
+        isNudgingPlayback = true
+        try {
+            exoPlayer.pause()
+            exoPlayer.play()
+        } finally {
+            isNudgingPlayback = false
+        }
+    }
+
+    private fun schedulePostSeekRunnable(delayMs: Long, block: () -> Unit) {
+        postSeekWatchdogRunnable?.let { playbackHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            postSeekWatchdogRunnable = null
+            block()
+        }
+        postSeekWatchdogRunnable = runnable
+        playbackHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun schedulePostSeekSettleCheck(exoPlayer: ExoPlayer, gen: Long, targetPos: Long) {
+        schedulePostSeekRunnable(POST_SEEK_SETTLE_DELAY_MS) {
+            if (!isPostSeekActive(exoPlayer, gen)) return@schedulePostSeekRunnable
+            when (exoPlayer.playbackState) {
+                Player.STATE_READY -> schedulePostSeekProgressCheck(exoPlayer, gen, targetPos)
+                Player.STATE_BUFFERING -> schedulePostSeekBufferingCheck(exoPlayer, gen, targetPos)
+                else -> cancelPostSeekWatchdog()
             }
-        }, 1500)
+        }
+    }
+
+    private fun schedulePostSeekProgressCheck(exoPlayer: ExoPlayer, gen: Long, targetPos: Long) {
+        if (!isPostSeekActive(exoPlayer, gen)) return
+        val baselinePos = exoPlayer.currentPosition
+        schedulePostSeekRunnable(POST_SEEK_PROGRESS_CHECK_DELAY_MS) {
+            if (!isPostSeekActive(exoPlayer, gen)) return@schedulePostSeekRunnable
+            if (exoPlayer.playbackState != Player.STATE_READY) {
+                if (exoPlayer.playbackState == Player.STATE_BUFFERING) {
+                    schedulePostSeekBufferingCheck(exoPlayer, gen, targetPos)
+                }
+                return@schedulePostSeekRunnable
+            }
+            val currentPos = exoPlayer.currentPosition
+            if (currentPos >= baselinePos + POST_SEEK_MIN_ADVANCE_MS) {
+                awaitingPostSeekProgress = false
+                hasNudgedCurrentSeek = false
+                return@schedulePostSeekRunnable
+            }
+            if (!hasNudgedCurrentSeek) {
+                hasNudgedCurrentSeek = true
+                android.util.Log.w(
+                    "DirectStreamer",
+                    "Post-seek stall in STATE_READY at ${formatTime(currentPos)} (target=${formatTime(targetPos)}) -> nudging pause/play"
+                )
+                nudgePlayback(exoPlayer)
+                schedulePostSeekVerifyAfterNudge(exoPlayer, gen, currentPos, targetPos)
+            } else {
+                android.util.Log.w(
+                    "DirectStreamer",
+                    "Post-seek stall persisted in STATE_READY at ${formatTime(currentPos)} -> retrying with HDR preserved"
+                )
+                awaitingPostSeekProgress = false
+                retryPlayback(currentPos.takeIf { it > 0 } ?: targetPos)
+            }
+        }
+    }
+
+    private fun schedulePostSeekBufferingCheck(exoPlayer: ExoPlayer, gen: Long, targetPos: Long) {
+        if (!isPostSeekActive(exoPlayer, gen)) return
+        schedulePostSeekRunnable(POST_SEEK_BUFFERING_STALL_MS) {
+            if (!isPostSeekActive(exoPlayer, gen)) return@schedulePostSeekRunnable
+            if (exoPlayer.playbackState != Player.STATE_BUFFERING) {
+                if (exoPlayer.playbackState == Player.STATE_READY) {
+                    schedulePostSeekProgressCheck(exoPlayer, gen, targetPos)
+                }
+                return@schedulePostSeekRunnable
+            }
+            if (exoPlayer.totalBufferedDuration >= POST_SEEK_BUFFERING_MIN_BUFFERED_MS) {
+                val currentPos = exoPlayer.currentPosition
+                if (!hasNudgedCurrentSeek) {
+                    hasNudgedCurrentSeek = true
+                    android.util.Log.w(
+                        "DirectStreamer",
+                        "Post-seek stall in STATE_BUFFERING at ${formatTime(currentPos)} (${exoPlayer.totalBufferedDuration}ms buffered) -> nudging pause/play"
+                    )
+                    nudgePlayback(exoPlayer)
+                    schedulePostSeekVerifyAfterNudge(exoPlayer, gen, currentPos, targetPos)
+                } else {
+                    android.util.Log.w(
+                        "DirectStreamer",
+                        "Post-seek buffering stall persisted at ${formatTime(currentPos)} -> retrying with HDR preserved"
+                    )
+                    awaitingPostSeekProgress = false
+                    retryPlayback(currentPos.takeIf { it > 0 } ?: targetPos)
+                }
+            } else {
+                schedulePostSeekBufferingCheck(exoPlayer, gen, targetPos)
+            }
+        }
+    }
+
+    private fun schedulePostSeekVerifyAfterNudge(
+        exoPlayer: ExoPlayer,
+        gen: Long,
+        stalledPos: Long,
+        targetPos: Long
+    ) {
+        schedulePostSeekRunnable(POST_SEEK_NUDGE_VERIFY_DELAY_MS) {
+            if (!isPostSeekActive(exoPlayer, gen)) return@schedulePostSeekRunnable
+            val currentPos = exoPlayer.currentPosition
+            if (exoPlayer.playbackState == Player.STATE_READY && currentPos >= stalledPos + POST_SEEK_MIN_ADVANCE_MS) {
+                awaitingPostSeekProgress = false
+                hasNudgedCurrentSeek = false
+                return@schedulePostSeekRunnable
+            }
+            val stuckReady = exoPlayer.playbackState == Player.STATE_READY &&
+                currentPos < stalledPos + POST_SEEK_MIN_ADVANCE_MS
+            val stuckBuffered = exoPlayer.playbackState == Player.STATE_BUFFERING &&
+                exoPlayer.totalBufferedDuration >= POST_SEEK_BUFFERING_MIN_BUFFERED_MS
+            if (stuckReady || stuckBuffered) {
+                android.util.Log.w(
+                    "DirectStreamer",
+                    "Post-seek stall persisted after nudge at ${formatTime(currentPos)} (state=${exoPlayer.playbackState}) -> retrying with HDR preserved"
+                )
+                awaitingPostSeekProgress = false
+                retryPlayback(currentPos.takeIf { it > 0 } ?: targetPos)
+            } else if (exoPlayer.playbackState == Player.STATE_BUFFERING) {
+                schedulePostSeekBufferingCheck(exoPlayer, gen, targetPos)
+            }
+        }
+    }
+
+    private fun scheduleFirstFrameWatchdog(startPositionMs: Long) {
+        cancelFirstFrameWatchdog()
+        val firstStep = Runnable {
+            val activePlayer = player
+            if (!isFirstFrameRendered && activePlayer != null &&
+                activePlayer.playWhenReady && activePlayer.playbackState == Player.STATE_READY
+            ) {
+                nudgePlayback(activePlayer)
+                val secondStep = Runnable {
+                    firstFrameWatchdogRunnable = null
+                    if (!isFirstFrameRendered && player === activePlayer &&
+                        activePlayer.playWhenReady && activePlayer.playbackState == Player.STATE_READY
+                    ) {
+                        showToast("Codec stalled in reclaim loop. Forcing surface reset...")
+                        retryPlayback(activePlayer.currentPosition.takeIf { it > 0 } ?: startPositionMs)
+                    }
+                }
+                firstFrameWatchdogRunnable = secondStep
+                playbackHandler.postDelayed(secondStep, 2500)
+            } else {
+                firstFrameWatchdogRunnable = null
+            }
+        }
+        firstFrameWatchdogRunnable = firstStep
+        playbackHandler.postDelayed(firstStep, 1500)
     }
 
     private fun retryPlayback(fallbackPos: Long) {
         val resumePos = player?.currentPosition?.takeIf { it > 0 } ?: fallbackPos
+        cancelFirstFrameWatchdog()
+        cancelPostSeekWatchdog()
         playbackHandler.removeCallbacksAndMessages(null)
         retryCount++
         releasePlayer(resetHdrMode = false)
@@ -544,7 +804,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun releasePlayer(resetHdrMode: Boolean = true) {
         subtitleCycler.cancel()
         audioCycler.cancel()
-        playbackHandler.removeCallbacks(executeSeekRunnable)
+        seekHandler.removeCallbacks(executeSeekRunnable)
+        pendingSeekPositionMs = C.TIME_UNSET
+        lastSeekTargetMs = C.TIME_UNSET
+        cancelFirstFrameWatchdog()
+        cancelPostSeekWatchdog()
         playbackHandler.removeCallbacksAndMessages(null)
         if (resetHdrMode) {
             detectedWindowHdrMode = false
@@ -572,14 +836,42 @@ class PlayerActivity : AppCompatActivity() {
         val duration = activePlayer.duration
         if (duration == C.TIME_UNSET) return
 
+        cancelPostSeekWatchdog()
+
         if (pendingSeekPositionMs == C.TIME_UNSET) {
             pendingSeekPositionMs = activePlayer.currentPosition
         }
-        pendingSeekPositionMs = (pendingSeekPositionMs + deltaMs).coerceIn(0L, duration)
+        val maxSeekPositionMs = (duration - 1000L).coerceAtLeast(0L)
+        pendingSeekPositionMs = (pendingSeekPositionMs + deltaMs).coerceIn(0L, maxSeekPositionMs)
         showToast("${formatTime(pendingSeekPositionMs)} / ${formatTime(duration)}")
 
-        playbackHandler.removeCallbacks(executeSeekRunnable)
-        playbackHandler.postDelayed(executeSeekRunnable, SEEK_DEBOUNCE_MS)
+        seekHandler.removeCallbacks(executeSeekRunnable)
+        seekHandler.postDelayed(executeSeekRunnable, SEEK_DEBOUNCE_MS)
+    }
+
+    private fun resumePlayback() {
+        val activePlayer = player ?: return
+        if (activePlayer.playbackState == Player.STATE_IDLE) {
+            activePlayer.prepare()
+        } else if (activePlayer.playbackState == Player.STATE_ENDED) {
+            activePlayer.seekTo(0L)
+        }
+        if (activePlayer.playWhenReady) {
+            nudgePlayback(activePlayer)
+        } else {
+            activePlayer.play()
+        }
+    }
+
+    private fun togglePlayPause() {
+        val activePlayer = player ?: return
+        if (activePlayer.playWhenReady) {
+            cancelFirstFrameWatchdog()
+            cancelPostSeekWatchdog()
+            activePlayer.pause()
+        } else {
+            resumePlayback()
+        }
     }
 
     private fun showToast(message: String) {
@@ -625,11 +917,25 @@ class PlayerActivity : AppCompatActivity() {
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                if (event.repeatCount == 0) player?.play()
+                if (event.repeatCount == 0) {
+                    if (pendingSeekPositionMs != C.TIME_UNSET) {
+                        commitPendingSeek(autoPlay = true)
+                    } else {
+                        resumePlayback()
+                    }
+                }
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (event.repeatCount == 0) player?.pause()
+                if (event.repeatCount == 0) {
+                    if (pendingSeekPositionMs != C.TIME_UNSET) {
+                        commitPendingSeek(autoPlay = false)
+                    } else {
+                        cancelFirstFrameWatchdog()
+                        cancelPostSeekWatchdog()
+                        player?.pause()
+                    }
+                }
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER,
@@ -637,7 +943,11 @@ class PlayerActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_SPACE -> {
                 if (event.repeatCount == 0) {
-                    player?.let { if (it.playWhenReady) it.pause() else it.play() }
+                    if (pendingSeekPositionMs != C.TIME_UNSET) {
+                        commitPendingSeek(autoPlay = true)
+                    } else {
+                        togglePlayPause()
+                    }
                 }
                 return true
             }
@@ -645,8 +955,30 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> true
+            else -> super.onKeyUp(keyCode, event)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        seekHandler.removeCallbacks(executeSeekRunnable)
+        pendingSeekPositionMs = C.TIME_UNSET
+        cancelFirstFrameWatchdog()
+        cancelPostSeekWatchdog()
         player?.pause()
         osdHandler.removeCallbacksAndMessages(null)
     }
