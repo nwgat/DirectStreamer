@@ -42,7 +42,7 @@ object TrackManager {
         return false
     }
 
-    fun selectExternalAudio(player: ExoPlayer): Boolean {
+    fun selectExternalAudio(player: ExoPlayer, seekPositionMs: Long = player.currentPosition): Boolean {
         val lastAudioGroup = player.currentTracks.groups
             .lastOrNull { it.type == C.TRACK_TYPE_AUDIO }
             ?: return false
@@ -54,7 +54,7 @@ object TrackManager {
             .build()
 
         // Initial flush for MergingMediaSource
-        player.seekTo(player.currentPosition)
+        player.seekTo(seekPositionMs)
         Log.i(TAG, "Loaded: External Audio Track")
         return true
     }
