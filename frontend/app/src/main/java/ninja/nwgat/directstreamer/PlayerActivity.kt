@@ -33,6 +33,8 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.ui.PlayerView
 import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.player.DirectStreamerRenderersFactory
+import ninja.nwgat.directstreamer.player.DoviBridge
+import ninja.nwgat.directstreamer.player.DoviExtractorsFactory
 import ninja.nwgat.directstreamer.player.TrackManager
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -244,7 +246,8 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun shouldUseWindowHdrMode(type: String): Boolean {
         if (isDolbyVisionTypeString(type)) {
-            return AppConfig.fallback && isProfile7TypeString(type)
+            val liveDv7To81 = AppConfig.dv7To81 && DoviBridge.isAvailable
+            return AppConfig.fallback && !liveDv7To81 && isProfile7TypeString(type)
         }
         val lower = type.lowercase()
         return lower.contains("hdr") || lower.contains("hlg")
@@ -370,7 +373,10 @@ class PlayerActivity : AppCompatActivity() {
             fileLabel,
             backendBaseUrl
         )
-        val mediaSourceFactory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(streamHttpClient))
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            OkHttpDataSource.Factory(streamHttpClient),
+            DoviExtractorsFactory()
+        )
 
         val trackSelector = DefaultTrackSelector(this)
         val trackParams = trackSelector.buildUponParameters()
@@ -444,7 +450,9 @@ class PlayerActivity : AppCompatActivity() {
 
                 val useWindowHdr = if (selectedVideoFormat != null) {
                     val computed = if (isDolbyVisionFormat(selectedVideoFormat)) {
-                        AppConfig.fallback && (isProfile7Format(selectedVideoFormat) || isProfile7TypeString(hdrType))
+                        val liveDv7To81 = AppConfig.dv7To81 && DoviBridge.isAvailable
+                        AppConfig.fallback && !liveDv7To81 &&
+                            (isProfile7Format(selectedVideoFormat) || isProfile7TypeString(hdrType))
                     } else {
                         val colorTransfer = selectedVideoFormat.colorInfo?.colorTransfer ?: Format.NO_VALUE
                         val isNonDvHdr = colorTransfer == C.COLOR_TRANSFER_ST2084 ||

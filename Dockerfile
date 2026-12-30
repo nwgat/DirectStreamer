@@ -72,14 +72,23 @@ ENV KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}
 ENV KEY_ALIAS=${KEY_ALIAS}
 ENV KEY_PASSWORD=${KEY_PASSWORD}
 
-RUN apt-get update && apt-get install -y wget unzip && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y wget unzip curl build-essential && rm -rf /var/lib/apt/lists/*
 RUN wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip && \
     unzip -q gradle-8.5-bin.zip -d /opt && \
     rm gradle-8.5-bin.zip
-ENV PATH=${PATH}:/opt/gradle-8.5/bin
+ENV PATH=${PATH}:/opt/gradle-8.5/bin:/root/.cargo/bin
+ENV ANDROID_NDK_VERSION=27.2.12479018
 COPY frontend/ .
 RUN chmod +x build.sh
 RUN yes | sdkmanager --licenses > /dev/null
+# Build libdovi_jni.so (arm64-v8a + armeabi-v7a for 32-bit Android TV like Xiaomi TV Box S 3rd Gen)
+RUN sdkmanager "ndk;${ANDROID_NDK_VERSION}" > /dev/null && \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal && \
+    rustup target add aarch64-linux-android armv7-linux-androideabi && \
+    cargo install cargo-ndk --locked && \
+    ANDROID_NDK_HOME="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" \
+      cargo ndk -t arm64-v8a -t armeabi-v7a -o /android/app/src/main/jniLibs build \
+      --release --manifest-path /android/rust/dovi_jni/Cargo.toml
 # Include per-host signing keystore if present (LICENSE guarantees COPY succeeds when absent)
 COPY LICENSE ds-store/signing.keystor[e] /tmp/signing/
 RUN ./build.sh

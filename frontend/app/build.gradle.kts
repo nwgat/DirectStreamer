@@ -21,6 +21,10 @@ android {
 		val backendPort = System.getenv("BACKEND_PORT") ?: "8282"
 		
 		buildConfigField("String", "BACKEND_URL", "\"http://${backendIp}:${backendPort}\"")
+
+		ndk {
+			abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+		}
 	}
 
 	signingConfigs {
