@@ -7,6 +7,7 @@ object AppConfig {
     @Volatile var showToasts: Boolean = true
     @Volatile var fallback: Boolean = true
     @Volatile var dvforce: String = "yes"
+    @Volatile var dv7To81: Boolean = false
     @Volatile var tunneling: Boolean = false
     @Volatile var subtitles: String = "always"
     @Volatile var audioNormMode: String = "no"
@@ -19,6 +20,7 @@ object AppConfig {
         showToasts = json.optString("show_toasts", "yes") == "yes"
         fallback = json.optString("fallback", "yes") == "yes"
         dvforce = json.optString("dvforce", "yes").lowercase()
+        dv7To81 = json.optString("dv7to81", "no") == "yes"
         tunneling = json.optString("tunneling", "no") == "yes"
         subtitles = json.optString("subtitles", "always")
         audioNormMode = normalizeNormMode(json.optString("enc_audio_norm", "no"))
@@ -41,6 +43,7 @@ object AppConfig {
         uri.getQueryParameter("dvforce")?.lowercase()?.let {
             if (it == "yes" || it == "amlogic" || it == "no") dvforce = it
         }
+        uri.getQueryParameter("dv7to81")?.let { dv7To81 = (it == "yes") }
         uri.getQueryParameter("tunneling")?.let { tunneling = (it == "yes") }
         uri.getQueryParameter("subtitles")?.let {
             if (it == "always" || it == "off") subtitles = it

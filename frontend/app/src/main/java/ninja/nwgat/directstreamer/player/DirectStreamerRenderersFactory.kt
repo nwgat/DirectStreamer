@@ -115,7 +115,8 @@ class DirectStreamerRenderersFactory(
                     codecs.contains("dvh1.07") ||
                     hdrType.contains("Profile 7", ignoreCase = true)
 
-                if (enableDecoderFallback && isProfile7) {
+                val liveDv7To81 = AppConfig.dv7To81 && DoviBridge.isAvailable
+                if (enableDecoderFallback && isProfile7 && !liveDv7To81) {
                     Log.w(TAG, "⚠️ [FALLBACK TRIGGERED] Dolby Vision Profile 7 detected -> Forcing HDR10/HEVC substitution")
                     val hevcDecoders = MediaCodecSelector.DEFAULT
                         .getDecoderInfos(MimeTypes.VIDEO_H265, requiresSecureDecoder, AppConfig.tunneling)
