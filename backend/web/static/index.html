@@ -32,7 +32,9 @@
     <section id="edit-section" class="content-section">
         <div class="search-bar">
             <input type="search" id="edit-search" placeholder="Filter files to edit..." autocomplete="off">
+            <button id="btn-match-wizard" class="btn-browser" type="button" title="Auto-match all movies to IMDb, then review before saving">Auto-Match IMDb</button>
         </div>
+        <div id="match-wizard" class="match-wizard" style="display:none"></div>
         <div class="edit-hint">Click a poster box and press Ctrl+V (or drop / choose an image), or use Search IMDb &amp; Get Name to fetch title and poster from IMDb.</div>
         <div id="edit-file-list">Loading files...</div>
     </section>
