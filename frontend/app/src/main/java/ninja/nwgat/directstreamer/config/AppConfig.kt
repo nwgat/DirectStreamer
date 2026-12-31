@@ -5,6 +5,7 @@ import org.json.JSONObject
 
 object AppConfig {
     @Volatile var showToasts: Boolean = true
+    @Volatile var pauseRemaining: Boolean = true
     @Volatile var fallback: Boolean = true
     @Volatile var dvforce: String = "yes"
     @Volatile var dv7To81: Boolean = false
@@ -19,6 +20,7 @@ object AppConfig {
 
     fun updateFromJson(json: JSONObject) {
         showToasts = json.optString("show_toasts", "yes") == "yes"
+        pauseRemaining = json.optString("pause_remaining", "yes") == "yes"
         fallback = json.optString("fallback", "yes") == "yes"
         dvforce = json.optString("dvforce", "yes").lowercase()
         dv7To81 = json.optString("dv7to81", "no") == "yes"
@@ -43,6 +45,7 @@ object AppConfig {
 
     fun updateFromUri(uri: Uri) {
         uri.getQueryParameter("show_toasts")?.let { showToasts = (it == "yes") }
+        uri.getQueryParameter("pause_remaining")?.let { pauseRemaining = (it == "yes") }
         uri.getQueryParameter("fallback")?.let { fallback = (it == "yes") }
         uri.getQueryParameter("dvforce")?.lowercase()?.let {
             if (it == "yes" || it == "amlogic" || it == "no") dvforce = it

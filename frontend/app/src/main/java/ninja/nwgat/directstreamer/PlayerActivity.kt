@@ -62,6 +62,7 @@ class PlayerActivity : AppCompatActivity() {
         private const val TRACK_APPLY_DEBOUNCE_MS = 400L
         private const val TRACK_HOLD_REPEAT_INTERVAL_MS = 120L
         private const val OSD_HIDE_DELAY_MS = 2000L
+        private const val PAUSE_TOAST_HIDE_DELAY_MS = 4000L
         private const val MAX_RETRY_COUNT = 5
     }
 
@@ -206,6 +207,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             activePlayer.seekTo(targetPos)
             activePlayer.pause()
+            showRemainingTimeToast(activePlayer, targetPos)
         }
 
         android.util.Log.i(
@@ -877,17 +879,26 @@ class PlayerActivity : AppCompatActivity() {
             cancelFirstFrameWatchdog()
             cancelPostSeekWatchdog()
             activePlayer.pause()
+            showRemainingTimeToast(activePlayer)
         } else {
             resumePlayback()
         }
     }
 
-    private fun showToast(message: String) {
+    private fun showRemainingTimeToast(activePlayer: ExoPlayer, positionMs: Long = activePlayer.currentPosition) {
+        if (!AppConfig.pauseRemaining) return
+        val duration = activePlayer.duration
+        if (duration == C.TIME_UNSET || duration <= 0L) return
+        val remainingMs = (duration - positionMs).coerceAtLeast(0L)
+        showToast("Paused · -${formatTime(remainingMs)} left", PAUSE_TOAST_HIDE_DELAY_MS)
+    }
+
+    private fun showToast(message: String, durationMs: Long = OSD_HIDE_DELAY_MS) {
         if (!AppConfig.showToasts) return
         osdToast.text = message
         osdToast.visibility = View.VISIBLE
         osdHandler.removeCallbacks(hideOsdRunnable)
-        osdHandler.postDelayed(hideOsdRunnable, OSD_HIDE_DELAY_MS)
+        osdHandler.postDelayed(hideOsdRunnable, durationMs)
     }
 
     private fun formatTime(timeMs: Long): String {
@@ -941,7 +952,10 @@ class PlayerActivity : AppCompatActivity() {
                     } else {
                         cancelFirstFrameWatchdog()
                         cancelPostSeekWatchdog()
-                        player?.pause()
+                        player?.let {
+                            it.pause()
+                            showRemainingTimeToast(it)
+                        }
                     }
                 }
                 return true

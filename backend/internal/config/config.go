@@ -17,6 +17,7 @@ type AppConfig struct {
 	LogcatHdmi       string `json:"logcat_hdmi"`
 	LogcatFull       string `json:"logcat_full"`
 	ShowToasts       string `json:"show_toasts"`
+	PauseRemaining   string `json:"pause_remaining"`
 	Fallback         string `json:"fallback"`
 	Dvforce          string `json:"dvforce"`
 	Dv7To81          string `json:"dv7to81"`
@@ -48,6 +49,7 @@ func Default() AppConfig {
 		LogcatHdmi:       "no",
 		LogcatFull:       "no",
 		ShowToasts:       "yes",
+		PauseRemaining:   "yes",
 		Fallback:         "yes",
 		Dvforce:          "yes",
 		Dv7To81:          "no",

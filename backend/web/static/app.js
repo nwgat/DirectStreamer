@@ -1137,6 +1137,7 @@
             document.getElementById('cfg-logcat-media').value = data.logcat_media || 'no';
             document.getElementById('cfg-logcat-hdmi').value = data.logcat_hdmi || 'no';
             document.getElementById('cfg-show-toasts').value = data.show_toasts || 'yes';
+            document.getElementById('cfg-pause-remaining').value = data.pause_remaining || 'yes';
             document.getElementById('cfg-fallback').value = data.fallback || 'yes';
             document.getElementById('cfg-dvforce').value = data.dvforce || 'yes';
             document.getElementById('cfg-dv7to81').value = data.dv7to81 || 'no';
@@ -1175,6 +1176,7 @@
             logcat_media: document.getElementById('cfg-logcat-media').value,
             logcat_hdmi: document.getElementById('cfg-logcat-hdmi').value,
             show_toasts: document.getElementById('cfg-show-toasts').value,
+            pause_remaining: document.getElementById('cfg-pause-remaining').value,
             fallback: document.getElementById('cfg-fallback').value,
             dvforce: document.getElementById('cfg-dvforce').value,
             dv7to81: document.getElementById('cfg-dv7to81').value,

@@ -216,6 +216,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	q := url.Values{}
 	q.Set("show_toasts", cfg.ShowToasts)
+	if cfg.PauseRemaining != "" {
+		q.Set("pause_remaining", cfg.PauseRemaining)
+	}
 	q.Set("fallback", cfg.Fallback)
 	q.Set("dvforce", cfg.Dvforce)
 	if cfg.Dv7To81 != "" {
