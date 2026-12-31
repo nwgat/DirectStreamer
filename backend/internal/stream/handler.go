@@ -151,8 +151,13 @@ func (h *Handler) logPlaybackStart(reqPath, remoteAddr string) {
 		log.Printf("   [%s]", hdrType)
 	}
 
-	if h.cfgStore.Get().Fallback == "yes" && strings.Contains(hdrType, "Profile 7") {
-		log.Printf("   ⚠️ [FALLBACK TRIGGERED] Dolby Vision Profile 7 detected. Instructing TV to fallback to HDR10.")
+	cfg := h.cfgStore.Get()
+	if strings.Contains(hdrType, "Profile 7") {
+		if cfg.Dv7To81 == "yes" {
+			log.Printf("   ✨ [DV7->8.1] Dolby Vision Profile 7 detected. Client live conversion enabled.")
+		} else if cfg.Fallback == "yes" {
+			log.Printf("   ⚠️ [FALLBACK TRIGGERED] Dolby Vision Profile 7 detected. Instructing TV to fallback to HDR10.")
+		}
 	}
 	if !media.IsSidecarFile(reqPath) && h.cfgStore.Get().EncAudio == "ondemand" {
 		if _, ready, ok := h.scanner.EnqueueAudio(reqPath); ok && !ready {

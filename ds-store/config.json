@@ -8,6 +8,7 @@
   "show_toasts": "yes",
   "fallback": "yes",
   "dvforce": "yes",
+  "dv7to81": "no",
   "tunneling": "no",
   "subtitles": "off",
   "hdmi_check": "yes",

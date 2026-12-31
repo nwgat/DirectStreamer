@@ -211,6 +211,9 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	q.Set("show_toasts", cfg.ShowToasts)
 	q.Set("fallback", cfg.Fallback)
 	q.Set("dvforce", cfg.Dvforce)
+	if cfg.Dv7To81 != "" {
+		q.Set("dv7to81", cfg.Dv7To81)
+	}
 	q.Set("tunneling", cfg.Tunneling)
 	q.Set("subtitles", cfg.Subtitles)
 	if cfg.EncAudioNorm != "" {
