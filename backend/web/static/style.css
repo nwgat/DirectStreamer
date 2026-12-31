@@ -67,6 +67,25 @@ body {
     background: #3a3a3a;
 }
 
+.sort-select {
+    background: #2c2c2c;
+    color: #fff;
+    border: 1px solid #444;
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-size: 0.85em;
+    font-weight: bold;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.sort-select:hover,
+.sort-select:focus {
+    background: #3a3a3a;
+    outline: none;
+    border-color: #007bff;
+}
+
 .file-item {
     background: #242424;
     margin-bottom: 8px;

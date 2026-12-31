@@ -79,6 +79,7 @@ type TitleResolver struct {
 
 	mu        sync.RWMutex
 	cache     map[string]string
+	yearCache map[string]int
 	infoCache map[string]IMDbInfo
 	failed    map[string]time.Time
 }
@@ -93,6 +94,7 @@ func NewTitleResolver(cachePath string) *TitleResolver {
 		imdbBaseURL: defaultIMDbBaseURL,
 		wikidataURL: defaultWikidataURL,
 		cache:       make(map[string]string),
+		yearCache:   make(map[string]int),
 		infoCache:   make(map[string]IMDbInfo),
 		failed:      make(map[string]time.Time),
 	}
@@ -150,6 +152,39 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 	r.recordResolved(id, info)
 	log.Printf("🎬 Resolved IMDb %s -> %q", id, title)
 	return title
+}
+
+// ResolveYear returns the release year for imdbID from cache or IMDb, or 0 if unavailable.
+func (r *TitleResolver) ResolveYear(ctx context.Context, imdbID string) int {
+	id := NormalizeIMDbID(imdbID)
+	if id == "" {
+		return 0
+	}
+
+	r.mu.RLock()
+	if year, ok := r.yearCache[id]; ok && year > 0 {
+		r.mu.RUnlock()
+		return year
+	}
+	if info, ok := r.infoCache[id]; ok && info.Year > 0 {
+		r.mu.RUnlock()
+		return info.Year
+	}
+	if failedAt, ok := r.failed[id]; ok && time.Since(failedAt) < negativeCacheRetention {
+		r.mu.RUnlock()
+		return 0
+	}
+	r.mu.RUnlock()
+
+	info, err := r.lookupIMDbInfo(ctx, id)
+	if err != nil {
+		log.Printf("⚠️ IMDb year lookup failed for %s: %v", id, err)
+		return 0
+	}
+	if info.Year > 0 || info.Title != "" || info.PosterURL != "" {
+		r.recordResolved(id, info)
+	}
+	return info.Year
 }
 
 // LookupInfo resolves an IMDb ID to its English title, release year, and poster URL.
@@ -344,6 +379,7 @@ func (r *TitleResolver) recordResolved(id string, info IMDbInfo) {
 
 	r.mu.Lock()
 	var snapshot map[string]string
+	var yearSnapshot map[string]int
 	if info.Title != "" {
 		if r.cache[id] != info.Title {
 			r.cache[id] = info.Title
@@ -354,13 +390,23 @@ func (r *TitleResolver) recordResolved(id string, info IMDbInfo) {
 		}
 		delete(r.failed, id)
 	}
-	if info.Title != "" || info.PosterURL != "" {
+	if info.Year > 0 && r.yearCache[id] != info.Year {
+		r.yearCache[id] = info.Year
+		yearSnapshot = make(map[string]int, len(r.yearCache))
+		for k, v := range r.yearCache {
+			yearSnapshot[k] = v
+		}
+	}
+	if info.Title != "" || info.PosterURL != "" || info.Year > 0 {
 		r.infoCache[id] = info
 	}
 	r.mu.Unlock()
 
 	if snapshot != nil {
 		r.saveCache(snapshot)
+	}
+	if yearSnapshot != nil {
+		r.saveYearCache(yearSnapshot)
 	}
 }
 
@@ -456,28 +502,51 @@ func (r *TitleResolver) lookupWikidata(ctx context.Context, imdbID string) (stri
 	return "", nil
 }
 
+func (r *TitleResolver) yearCachePath() string {
+	if r.cachePath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(r.cachePath), "imdb-years.json")
+}
+
 func (r *TitleResolver) loadCache() {
 	if r.cachePath == "" {
 		return
 	}
-	data, err := os.ReadFile(r.cachePath)
-	if err != nil {
-		return
-	}
-	var loaded map[string]string
-	if err := json.Unmarshal(data, &loaded); err != nil {
-		log.Printf("⚠️ Could not parse IMDb cache %s: %v", r.cachePath, err)
-		return
-	}
-	r.mu.Lock()
-	for k, v := range loaded {
-		id := strings.ToLower(strings.TrimSpace(k))
-		title := strings.TrimSpace(v)
-		if validIMDbIDPattern.MatchString(id) && title != "" {
-			r.cache[id] = title
+	if data, err := os.ReadFile(r.cachePath); err == nil {
+		var loaded map[string]string
+		if err := json.Unmarshal(data, &loaded); err != nil {
+			log.Printf("⚠️ Could not parse IMDb cache %s: %v", r.cachePath, err)
+		} else {
+			r.mu.Lock()
+			for k, v := range loaded {
+				id := strings.ToLower(strings.TrimSpace(k))
+				title := strings.TrimSpace(v)
+				if validIMDbIDPattern.MatchString(id) && title != "" {
+					r.cache[id] = title
+				}
+			}
+			r.mu.Unlock()
 		}
 	}
-	r.mu.Unlock()
+
+	if yPath := r.yearCachePath(); yPath != "" {
+		if data, err := os.ReadFile(yPath); err == nil {
+			var loaded map[string]int
+			if err := json.Unmarshal(data, &loaded); err != nil {
+				log.Printf("⚠️ Could not parse IMDb year cache %s: %v", yPath, err)
+			} else {
+				r.mu.Lock()
+				for k, v := range loaded {
+					id := strings.ToLower(strings.TrimSpace(k))
+					if validIMDbIDPattern.MatchString(id) && v > 0 {
+						r.yearCache[id] = v
+					}
+				}
+				r.mu.Unlock()
+			}
+		}
+	}
 }
 
 func (r *TitleResolver) saveCache(snapshot map[string]string) {
@@ -496,5 +565,25 @@ func (r *TitleResolver) saveCache(snapshot map[string]string) {
 	}
 	if err := os.WriteFile(r.cachePath, data, 0644); err != nil {
 		log.Printf("⚠️ Could not write IMDb cache %s: %v", r.cachePath, err)
+	}
+}
+
+func (r *TitleResolver) saveYearCache(snapshot map[string]int) {
+	yPath := r.yearCachePath()
+	if yPath == "" {
+		return
+	}
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		return
+	}
+	if dir := filepath.Dir(yPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			log.Printf("⚠️ Could not create IMDb year cache directory: %v", err)
+			return
+		}
+	}
+	if err := os.WriteFile(yPath, data, 0644); err != nil {
+		log.Printf("⚠️ Could not write IMDb year cache %s: %v", yPath, err)
 	}
 }

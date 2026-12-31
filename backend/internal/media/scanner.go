@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type FileItem struct {
 	Name         string    `json:"name"`
 	Path         string    `json:"path,omitempty"`
 	Title        string    `json:"title,omitempty"`
+	Year         int       `json:"year,omitempty"`
 	IMDbID       string    `json:"imdb_id,omitempty"`
 	URL          string    `json:"url"`
 	SubtitleURL  string    `json:"subtitle_url,omitempty"`
@@ -33,6 +35,7 @@ type FileItem struct {
 	CustomPoster bool      `json:"custom_poster,omitempty"`
 	Type         string    `json:"type"`
 	HDRType      string    `json:"hdr_type"`
+	ModTimeUnix  int64     `json:"mod_time,omitempty"`
 	ModTime      time.Time `json:"-"`
 }
 
@@ -104,6 +107,80 @@ func IsFolderHidden(folderName, hiddenList string) bool {
 	return false
 }
 
+var releaseYearPattern = regexp.MustCompile(`(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)`)
+
+// ExtractYearFromName extracts a plausible 4-digit release year (1900-2099) from a media filename.
+// When multiple years appear (e.g. "2001.A.Space.Odyssey.1968.2160p.mkv"), it prefers the last match
+// before resolution tokens, or 0 if none is found.
+func ExtractYearFromName(name string) int {
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	matches := releaseYearPattern.FindAllStringSubmatch(base, -1)
+	for i := len(matches) - 1; i >= 0; i-- {
+		if y, err := strconv.Atoi(matches[i][1]); err == nil && y >= 1900 && y <= 2099 {
+			return y
+		}
+	}
+	return 0
+}
+
+// NormalizeSortMode returns a canonical sort mode: "recent", "release", or "alpha".
+func NormalizeSortMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "release", "year", "date":
+		return "release"
+	case "alpha", "alphabetical", "name", "title":
+		return "alpha"
+	default:
+		return "recent"
+	}
+}
+
+func displaySortKey(item FileItem) string {
+	if item.Title != "" {
+		return strings.ToLower(item.Title)
+	}
+	return strings.ToLower(strings.TrimSuffix(item.Name, filepath.Ext(item.Name)))
+}
+
+// SortFiles sorts media items in place according to mode ("recent", "release", or "alpha").
+func SortFiles(files []FileItem, mode string) {
+	switch NormalizeSortMode(mode) {
+	case "alpha":
+		sort.SliceStable(files, func(i, j int) bool {
+			ai, aj := displaySortKey(files[i]), displaySortKey(files[j])
+			if ai != aj {
+				return ai < aj
+			}
+			return files[i].ModTime.After(files[j].ModTime)
+		})
+	case "release":
+		sort.SliceStable(files, func(i, j int) bool {
+			yi, yj := files[i].Year, files[j].Year
+			if yi != yj {
+				if yi == 0 {
+					return false
+				}
+				if yj == 0 {
+					return true
+				}
+				return yi > yj
+			}
+			ai, aj := displaySortKey(files[i]), displaySortKey(files[j])
+			if ai != aj {
+				return ai < aj
+			}
+			return files[i].ModTime.After(files[j].ModTime)
+		})
+	default:
+		sort.SliceStable(files, func(i, j int) bool {
+			if !files[i].ModTime.Equal(files[j].ModTime) {
+				return files[i].ModTime.After(files[j].ModTime)
+			}
+			return displaySortKey(files[i]) < displaySortKey(files[j])
+		})
+	}
+}
+
 // Scanner indexes a media directory, caches probe metadata, and watches for filesystem changes.
 type Scanner struct {
 	mediaDir        string
@@ -115,6 +192,7 @@ type Scanner struct {
 	probeFunc       func(string) ProbeResult
 	posterProbeFunc func(string) (EmbeddedPoster, bool)
 	titleLookup     func(context.Context, string) string
+	yearLookup      func(context.Context, string) int
 	debounceDur     time.Duration
 
 	cacheMu     sync.RWMutex
@@ -137,6 +215,7 @@ func NewScanner(mediaDir, hostIP, hostPort string, cfgStore *config.Store) *Scan
 		probeFunc:       ProbeMedia,
 		posterProbeFunc: FindEmbeddedPoster,
 		titleLookup:     resolver.Resolve,
+		yearLookup:      resolver.ResolveYear,
 		debounceDur:     2 * time.Second,
 		probeCache:      make(map[string]ProbeResult),
 	}
@@ -219,18 +298,25 @@ func (s *Scanner) EnqueueAudio(relPath string) (string, bool, bool) {
 	return "", false, true
 }
 
-// SetTitleResolver attaches a TitleResolver used to look up English titles for IMDb IDs.
+// SetTitleResolver attaches a TitleResolver used to look up English titles and release years for IMDb IDs.
 func (s *Scanner) SetTitleResolver(r *TitleResolver) {
 	if r == nil {
 		s.titleLookup = nil
+		s.yearLookup = nil
 		return
 	}
 	s.titleLookup = r.Resolve
+	s.yearLookup = r.ResolveYear
 }
 
 // SetTitleLookupFunc overrides the IMDb title lookup function (useful for tests).
 func (s *Scanner) SetTitleLookupFunc(fn func(context.Context, string) string) {
 	s.titleLookup = fn
+}
+
+// SetYearLookupFunc overrides the IMDb release year lookup function (useful for tests).
+func (s *Scanner) SetYearLookupFunc(fn func(context.Context, string) int) {
+	s.yearLookup = fn
 }
 
 // SetProbeFunc overrides the HDR probing function (useful for tests).
@@ -389,10 +475,21 @@ func (s *Scanner) BuildFileList() {
 			cancel()
 		}
 
+		var year int
+		if imdbID != "" && s.yearLookup != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			year = s.yearLookup(ctx, imdbID)
+			cancel()
+		}
+		if year == 0 {
+			year = ExtractYearFromName(info.Name())
+		}
+
 		files = append(files, FileItem{
 			Name:         info.Name(),
 			Path:         cleanPath,
 			Title:        title,
+			Year:         year,
 			IMDbID:       imdbID,
 			URL:          streamURL,
 			SubtitleURL:  subURL,
@@ -403,6 +500,7 @@ func (s *Scanner) BuildFileList() {
 			CustomPoster: customPoster,
 			Type:         "video",
 			HDRType:      probe.HDRType,
+			ModTimeUnix:  info.ModTime().UnixMilli(),
 			ModTime:      info.ModTime(),
 		})
 		return nil
@@ -413,9 +511,7 @@ func (s *Scanner) BuildFileList() {
 		return
 	}
 
-	sort.Slice(files, func(i, j int) bool {
-		return files[i].ModTime.After(files[j].ModTime)
-	})
+	SortFiles(files, cfg.SortMode)
 
 	jsonBytes, err := json.Marshal(files)
 	if err != nil {

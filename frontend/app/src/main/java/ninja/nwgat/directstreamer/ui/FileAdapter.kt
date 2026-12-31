@@ -88,8 +88,10 @@ class FileAdapter(
     }
 
     private fun bindListItem(holder: ListViewHolder, item: FileItem) {
+        val displayTitle = item.title ?: item.name
         val label = buildString {
-            append(item.title ?: item.name)
+            append(displayTitle)
+            if (item.year > 0 && !displayTitle.contains(item.year.toString())) append(" (${item.year})")
             if (item.subtitleUrl != null) append(" [CC]")
             if (item.audioUrl != null) append(" [External Audio]")
         }
@@ -110,6 +112,7 @@ class FileAdapter(
         }
 
         val metaParts = buildList {
+            if (item.year > 0 && !displayTitle.contains(item.year.toString())) add(item.year.toString())
             if (item.subtitleUrl != null) add("[CC]")
             if (item.audioUrl != null) add("[External Audio]")
         }

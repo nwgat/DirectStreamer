@@ -11,5 +11,7 @@ data class FileItem(
     val audioUrl: String? = null,
     val audioLufs: Float? = null,
     val audioPeak: Float? = null,
-    val posterUrl: String? = null
+    val posterUrl: String? = null,
+    val year: Int = 0,
+    val modTime: Long = 0L
 )

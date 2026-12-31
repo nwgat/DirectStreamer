@@ -175,3 +175,44 @@ func TestScannerPopulatesIMDbTitleAndFallsBack(t *testing.T) {
 		t.Errorf("home_video.mkv = %+v, want empty Title and IMDbID", got)
 	}
 }
+
+func TestExtractYearFromName(t *testing.T) {
+	cases := []struct {
+		name string
+		want int
+	}{
+		{"The.Matrix.1999.2160p.Remux.mkv", 1999},
+		{"Dune (2021).mkv", 2021},
+		{"2001.A.Space.Odyssey.1968.2160p.mkv", 1968},
+		{"home_video.mkv", 0},
+	}
+	for _, tc := range cases {
+		if got := ExtractYearFromName(tc.name); got != tc.want {
+			t.Errorf("ExtractYearFromName(%q) = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSortFiles(t *testing.T) {
+	base := []FileItem{
+		{Name: "zeta.mkv", Title: "Zeta", Year: 2024, ModTimeUnix: 100},
+		{Name: "alpha.mkv", Title: "Alpha", Year: 1999, ModTimeUnix: 300},
+		{Name: "beta.mkv", Title: "Beta", Year: 2010, ModTimeUnix: 200},
+		{Name: "noyear.mkv", Title: "No Year", Year: 0, ModTimeUnix: 400},
+	}
+	for i := range base {
+		base[i].ModTime = base[i].ModTime.Add(0)
+	}
+
+	alpha := append([]FileItem(nil), base...)
+	SortFiles(alpha, "alpha")
+	if alpha[0].Title != "Alpha" || alpha[1].Title != "Beta" || alpha[2].Title != "No Year" || alpha[3].Title != "Zeta" {
+		t.Fatalf("alpha sort mismatch: %+v", alpha)
+	}
+
+	release := append([]FileItem(nil), base...)
+	SortFiles(release, "release")
+	if release[0].Title != "Zeta" || release[1].Title != "Beta" || release[2].Title != "Alpha" || release[3].Title != "No Year" {
+		t.Fatalf("release sort mismatch: %+v", release)
+	}
+}

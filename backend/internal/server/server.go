@@ -235,6 +235,9 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	if cfg.ViewMode != "" {
 		q.Set("view_mode", cfg.ViewMode)
 	}
+	if cfg.SortMode != "" {
+		q.Set("sort_mode", media.NormalizeSortMode(cfg.SortMode))
+	}
 
 	endpoint := fmt.Sprintf("http://%s:8080/config?%s", cfg.TvIP, q.Encode())
 	resp, err := s.deps.HTTPClient.Get(endpoint)
