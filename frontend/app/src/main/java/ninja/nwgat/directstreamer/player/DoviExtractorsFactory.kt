@@ -188,12 +188,20 @@ class DoviExtractorsFactory(
                 return
             }
 
-            val converted = convertSample(raw, naluLengthSize)
-            if (!loggedFirstConversion && converted.size != raw.size) {
+            val stats = ConversionStats()
+            val converted = convertSample(raw, naluLengthSize, stats)
+            if (!loggedFirstConversion && (stats.elDropped > 0 || stats.rpuConverted > 0 || stats.rpuFailed > 0)) {
                 loggedFirstConversion = true
                 Log.i(
                     TAG,
-                    "✨ [DV7->8.1] First sample converted: ${raw.size} -> ${converted.size} bytes (EL stripped/RPU rewritten)"
+                    "✨ [DV7->8.1] First sample converted (${stats.framing}): ${raw.size} -> ${converted.size} bytes " +
+                        "(elDropped=${stats.elDropped}, rpuConverted=${stats.rpuConverted}, rpuFailed=${stats.rpuFailed})"
+                )
+            } else if (!loggedFirstConversion && stats.framing != "passthrough") {
+                loggedFirstConversion = true
+                Log.i(
+                    TAG,
+                    "ℹ️ [DV7->8.1] First sample seen (${stats.framing}, ${raw.size} bytes): no EL/RPU NALUs found yet"
                 )
             }
 
@@ -201,9 +209,114 @@ class DoviExtractorsFactory(
             delegate.sampleMetadata(timeUs, flags, converted.size, offset, cryptoData)
         }
 
-        private fun convertSample(raw: ByteArray, lenSize: Int): ByteArray {
-            if (lenSize !in 1..4) return raw
+        private class ConversionStats(
+            var framing: String = "passthrough",
+            var elDropped: Int = 0,
+            var rpuConverted: Int = 0,
+            var rpuFailed: Int = 0
+        )
 
+        private fun convertSample(raw: ByteArray, lenSize: Int, stats: ConversionStats): ByteArray {
+            if (startsWithAnnexBStartCode(raw)) {
+                stats.framing = "annex-b"
+                return convertAnnexBSample(raw, stats)
+            }
+            if (lenSize in 1..4) {
+                stats.framing = "length-prefixed($lenSize)"
+                return convertLengthPrefixedSample(raw, lenSize, stats)
+            }
+            return raw
+        }
+
+        private fun startsWithAnnexBStartCode(data: ByteArray): Boolean {
+            if (data.size >= 4 &&
+                data[0] == 0.toByte() && data[1] == 0.toByte() &&
+                data[2] == 0.toByte() && data[3] == 1.toByte()
+            ) {
+                return true
+            }
+            if (data.size >= 3 &&
+                data[0] == 0.toByte() && data[1] == 0.toByte() &&
+                data[2] == 1.toByte()
+            ) {
+                return true
+            }
+            return false
+        }
+
+        private fun findAnnexBStartCode(data: ByteArray, from: Int, limit: Int): Pair<Int, Int>? {
+            var i = from
+            while (i + 2 < limit) {
+                if (data[i] == 0.toByte() && data[i + 1] == 0.toByte()) {
+                    if (data[i + 2] == 1.toByte()) {
+                        return i to 3
+                    }
+                    if (i + 3 < limit && data[i + 2] == 0.toByte() && data[i + 3] == 1.toByte()) {
+                        return i to 4
+                    }
+                }
+                i++
+            }
+            return null
+        }
+
+        private fun convertAnnexBSample(raw: ByteArray, stats: ConversionStats): ByteArray {
+            val first = findAnnexBStartCode(raw, 0, raw.size) ?: return raw
+            val out = ByteArrayOutputStream(raw.size)
+            var modified = false
+
+            if (first.first > 0) {
+                out.write(raw, 0, first.first)
+            }
+
+            var startCodePos = first.first
+            var startCodeLen = first.second
+
+            while (true) {
+                val naluStart = startCodePos + startCodeLen
+                val next = findAnnexBStartCode(raw, naluStart, raw.size)
+                val naluEnd = next?.first ?: raw.size
+                val naluLen = naluEnd - naluStart
+
+                if (naluLen > 0) {
+                    val nalType = (raw[naluStart].toInt() and 0x7E) ushr 1
+                    when (nalType) {
+                        NAL_TYPE_UNSPEC63_EL -> {
+                            stats.elDropped++
+                            modified = true
+                        }
+                        NAL_TYPE_UNSPEC62_RPU -> {
+                            val rpuBytes = raw.copyOfRange(naluStart, naluEnd)
+                            val convertedRpu = DoviBridge.convertRpuToP81(rpuBytes)
+                            if (convertedRpu != null && convertedRpu.isNotEmpty()) {
+                                out.write(raw, startCodePos, startCodeLen)
+                                out.write(convertedRpu)
+                                stats.rpuConverted++
+                                modified = true
+                            } else {
+                                out.write(raw, startCodePos, startCodeLen)
+                                out.write(raw, naluStart, naluLen)
+                                stats.rpuFailed++
+                            }
+                        }
+                        else -> {
+                            out.write(raw, startCodePos, startCodeLen)
+                            out.write(raw, naluStart, naluLen)
+                        }
+                    }
+                } else {
+                    out.write(raw, startCodePos, startCodeLen)
+                }
+
+                if (next == null) break
+                startCodePos = next.first
+                startCodeLen = next.second
+            }
+
+            return if (modified) out.toByteArray() else raw
+        }
+
+        private fun convertLengthPrefixedSample(raw: ByteArray, lenSize: Int, stats: ConversionStats): ByteArray {
             val out = ByteArrayOutputStream(raw.size)
             var pos = 0
             var modified = false
@@ -216,14 +329,13 @@ class DoviExtractorsFactory(
                 val naluStart = pos + lenSize
                 val naluEnd = naluStart + naluLen
                 if (naluLen <= 0 || naluEnd > raw.size) {
-                    // Unexpected framing (e.g. Annex-B); pass original sample untouched to avoid corruption.
                     return raw
                 }
 
-                val nalType = (raw[naluStart].toInt() shr 1) and 0x3F
+                val nalType = (raw[naluStart].toInt() and 0x7E) ushr 1
                 when (nalType) {
                     NAL_TYPE_UNSPEC63_EL -> {
-                        // Drop Dolby Vision Enhancement Layer (FEL/MEL).
+                        stats.elDropped++
                         modified = true
                     }
                     NAL_TYPE_UNSPEC62_RPU -> {
@@ -232,11 +344,12 @@ class DoviExtractorsFactory(
                         if (convertedRpu != null && convertedRpu.isNotEmpty()) {
                             writeLength(out, convertedRpu.size, lenSize)
                             out.write(convertedRpu)
+                            stats.rpuConverted++
                             modified = true
                         } else {
-                            // Keep original RPU if conversion fails for this unit.
                             writeLength(out, naluLen, lenSize)
                             out.write(raw, naluStart, naluLen)
+                            stats.rpuFailed++
                         }
                     }
                     else -> {
