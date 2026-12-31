@@ -1076,6 +1076,495 @@
         renderEditFiles(filtered);
     }
 
+    // ---- IMDb auto-match wizard ----
+    const wizard = { rows: [], running: false, cancelled: false };
+
+    function imdbThumb(url, width) {
+        if (!url) return '';
+        return url.replace(/\._V1_[^/]*\.(jpe?g|png)$/i, '._V1_UX' + (width || 140) + '_.$1');
+    }
+
+    function normTitle(s) {
+        return (s || '').toLowerCase()
+            .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/&/g, ' and ')
+            .replace(/[^a-z0-9]+/g, ' ')
+            .replace(/^(the|a|an) /, '')
+            .trim();
+    }
+
+    function parseQueryAndYear(file) {
+        let query = guessSearchQuery(file.name);
+        let year = file.year || 0;
+        const m = query.match(/^(.*\S)\s+\(?((?:19|20)\d{2})\)?$/);
+        if (m) {
+            query = m[1].trim();
+            if (!year) year = parseInt(m[2], 10);
+        }
+        return { query, year };
+    }
+
+    function scoreCandidate(entry, query, year, idx) {
+        let score = 10 - Math.min(idx, 10);
+        const a = normTitle(entry.title);
+        const b = normTitle(query);
+        if (a && a === b) score += 50;
+        else if (a && b && (a.startsWith(b) || b.startsWith(a))) score += 20;
+        if (year && entry.year) {
+            const d = Math.abs(entry.year - year);
+            if (d === 0) score += 40;
+            else if (d === 1) score += 20;
+            else score -= 15;
+        }
+        const type = (entry.type || '').toLowerCase();
+        if (type === 'feature' || type === 'movie') score += 15;
+        else if (type.includes('tv movie') || type === 'video') score += 5;
+        else if (type.includes('series') || type.includes('episode')) score -= 20;
+        if (entry.poster_url) score += 3;
+        return score;
+    }
+
+    async function imdbSearch(q) {
+        const res = await fetch('/api/imdb/search?q=' + encodeURIComponent(q));
+        if (!res.ok) throw new Error(((await res.text()).trim()) || ('HTTP ' + res.status));
+        const data = await res.json();
+        return Array.isArray(data.results) ? data.results : [];
+    }
+
+    async function matchRow(row) {
+        row.status = 'Searching…';
+        row.statusKind = '';
+        renderWizardRow(row);
+        try {
+            let results = await imdbSearch(row.query);
+            if (results.length === 0 && row.year) {
+                results = await imdbSearch(row.query + ' ' + row.year);
+            }
+            const scored = results
+                .map((e, i) => ({ entry: e, score: scoreCandidate(e, row.query, row.year, i) }))
+                .sort((x, y) => y.score - x.score);
+            row.candidates = scored.map(s => s.entry);
+            row.selIdx = row.candidates.length ? 0 : -1;
+            const best = scored[0];
+            if (best) {
+                row.title = best.entry.title;
+                row.imdbId = best.entry.imdb_id;
+                row.confident = best.score >= 60;
+                row.apply = row.confident;
+                row.status = row.confident ? 'Matched' : 'Low confidence — please check';
+                row.statusKind = row.confident ? 'ok' : 'warn';
+            } else {
+                row.apply = false;
+                row.status = 'No match — edit query and search';
+                row.statusKind = 'err';
+            }
+        } catch (err) {
+            row.candidates = [];
+            row.selIdx = -1;
+            row.apply = false;
+            row.status = 'Search failed: ' + err.message;
+            row.statusKind = 'err';
+        }
+        renderWizardRow(row);
+        updateWizardFooter();
+    }
+
+    function renderWizardRow(row) {
+        const el = row.el;
+        if (!el) return;
+        el.textContent = '';
+        el.className = 'mw-row' + (row.apply ? ' selected' : '') + (row.statusKind === 'warn' ? ' warn' : '') + (row.statusKind === 'err' ? ' bad' : '');
+
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.className = 'mw-check';
+        check.checked = !!row.apply;
+        check.disabled = wizard.running || !row.imdbId;
+        check.title = 'Apply this match';
+        check.addEventListener('change', () => {
+            row.apply = check.checked;
+            el.classList.toggle('selected', row.apply);
+            updateWizardFooter();
+        });
+        el.appendChild(check);
+
+        const posters = document.createElement('div');
+        posters.className = 'mw-posters';
+        const cur = document.createElement('div');
+        cur.className = 'mw-poster mw-poster-cur';
+        cur.title = 'Current poster';
+        if (row.file.poster_url) {
+            const img = document.createElement('img');
+            img.src = row.file.poster_url;
+            img.loading = 'lazy';
+            img.addEventListener('error', () => img.remove());
+            cur.appendChild(img);
+        } else {
+            cur.textContent = 'none';
+        }
+        const arrow = document.createElement('span');
+        arrow.className = 'mw-arrow';
+        arrow.textContent = '→';
+        const sel = document.createElement('div');
+        sel.className = 'mw-poster';
+        sel.title = 'New poster from IMDb';
+        const selEntry = row.selIdx >= 0 ? row.candidates[row.selIdx] : null;
+        if (selEntry && selEntry.poster_url && row.posterOn) {
+            const img = document.createElement('img');
+            img.src = imdbThumb(selEntry.poster_url, 140);
+            img.referrerPolicy = 'no-referrer';
+            img.loading = 'lazy';
+            img.addEventListener('error', () => img.remove());
+            sel.appendChild(img);
+        } else {
+            sel.textContent = row.posterOn ? 'no poster' : 'keep';
+        }
+        posters.appendChild(cur);
+        posters.appendChild(arrow);
+        posters.appendChild(sel);
+        el.appendChild(posters);
+
+        const body = document.createElement('div');
+        body.className = 'mw-body';
+
+        const path = document.createElement('div');
+        path.className = 'edit-file-path';
+        path.textContent = row.relPath;
+        body.appendChild(path);
+
+        const fields = document.createElement('div');
+        fields.className = 'mw-fields';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.placeholder = 'Name';
+        nameInput.value = row.title || '';
+        nameInput.disabled = wizard.running;
+        nameInput.addEventListener('input', () => { row.title = nameInput.value; });
+        const idInput = document.createElement('input');
+        idInput.type = 'text';
+        idInput.className = 'mw-id';
+        idInput.placeholder = 'tt…';
+        idInput.value = row.imdbId || '';
+        idInput.disabled = wizard.running;
+        idInput.addEventListener('change', () => {
+            row.imdbId = idInput.value.trim();
+            const idx = row.candidates.findIndex(c => c.imdb_id === row.imdbId);
+            row.selIdx = idx;
+            if (row.imdbId && !row.apply) row.apply = true;
+            renderWizardRow(row);
+            updateWizardFooter();
+        });
+        const posterLbl = document.createElement('label');
+        posterLbl.className = 'mw-poster-toggle';
+        const posterChk = document.createElement('input');
+        posterChk.type = 'checkbox';
+        posterChk.checked = !!row.posterOn;
+        posterChk.disabled = wizard.running;
+        posterChk.addEventListener('change', () => {
+            row.posterOn = posterChk.checked;
+            renderWizardRow(row);
+        });
+        posterLbl.appendChild(posterChk);
+        posterLbl.appendChild(document.createTextNode(' poster'));
+        fields.appendChild(nameInput);
+        fields.appendChild(idInput);
+        fields.appendChild(posterLbl);
+        body.appendChild(fields);
+
+        if (row.candidates.length > 0) {
+            const strip = document.createElement('div');
+            strip.className = 'mw-cands';
+            row.candidates.slice(0, 8).forEach((c, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'mw-cand' + (i === row.selIdx ? ' active' : '');
+                b.disabled = wizard.running;
+                b.title = c.title + (c.year ? ' (' + c.year + ')' : '') + ' · ' + c.imdb_id + (c.type ? ' · ' + c.type : '') + (c.cast ? ' · ' + c.cast : '');
+                if (c.poster_url) {
+                    const img = document.createElement('img');
+                    img.src = imdbThumb(c.poster_url, 80);
+                    img.referrerPolicy = 'no-referrer';
+                    img.loading = 'lazy';
+                    img.addEventListener('error', () => img.remove());
+                    b.appendChild(img);
+                }
+                const cap = document.createElement('span');
+                cap.textContent = c.title + (c.year ? ' (' + c.year + ')' : '');
+                b.appendChild(cap);
+                b.addEventListener('click', () => {
+                    row.selIdx = i;
+                    row.title = c.title;
+                    row.imdbId = c.imdb_id;
+                    row.apply = true;
+                    row.status = 'Picked manually';
+                    row.statusKind = 'ok';
+                    renderWizardRow(row);
+                    updateWizardFooter();
+                });
+                strip.appendChild(b);
+            });
+            body.appendChild(strip);
+        }
+
+        const qbar = document.createElement('div');
+        qbar.className = 'imdb-search-bar';
+        const qInput = document.createElement('input');
+        qInput.type = 'search';
+        qInput.value = row.query;
+        qInput.placeholder = 'Search IMDb…';
+        qInput.disabled = wizard.running;
+        const qBtn = document.createElement('button');
+        qBtn.type = 'button';
+        qBtn.className = 'btn-secondary';
+        qBtn.textContent = 'Search';
+        qBtn.disabled = wizard.running;
+        const doSearch = () => {
+            const q = qInput.value.trim();
+            if (!q) return;
+            row.query = q;
+            matchRow(row);
+        };
+        qBtn.addEventListener('click', doSearch);
+        qInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); doSearch(); }
+        });
+        const status = document.createElement('span');
+        status.className = 'edit-status' + (row.statusKind ? ' ' + row.statusKind : '');
+        status.textContent = row.status || '';
+        qbar.appendChild(qInput);
+        qbar.appendChild(qBtn);
+        qbar.appendChild(status);
+        body.appendChild(qbar);
+
+        el.appendChild(body);
+    }
+
+    function updateWizardFooter() {
+        const info = document.getElementById('mw-summary');
+        const applyBtn = document.getElementById('mw-apply');
+        const n = wizard.rows.filter(r => r.apply && r.imdbId).length;
+        if (info) {
+            const low = wizard.rows.filter(r => r.statusKind === 'warn' || r.statusKind === 'err').length;
+            info.textContent = n + ' of ' + wizard.rows.length + ' selected' + (low ? ' · ' + low + ' need review' : '');
+        }
+        if (applyBtn) {
+            applyBtn.disabled = wizard.running || n === 0;
+            applyBtn.textContent = 'Apply ' + n + ' selected';
+        }
+    }
+
+    function closeWizard() {
+        wizard.cancelled = true;
+        wizard.rows = [];
+        const box = document.getElementById('match-wizard');
+        if (box) {
+            box.style.display = 'none';
+            box.textContent = '';
+        }
+    }
+
+    function openWizard() {
+        const box = document.getElementById('match-wizard');
+        if (!box) return;
+        if (box.style.display !== 'none' && !wizard.running) {
+            closeWizard();
+            return;
+        }
+        if (wizard.running) return;
+        wizard.cancelled = false;
+        wizard.rows = [];
+        box.style.display = 'block';
+        box.textContent = '';
+
+        const head = document.createElement('div');
+        head.className = 'mw-head';
+        const title = document.createElement('strong');
+        title.textContent = 'Auto-Match IMDb';
+        const onlyLbl = document.createElement('label');
+        const onlyChk = document.createElement('input');
+        onlyChk.type = 'checkbox';
+        onlyChk.checked = true;
+        onlyLbl.appendChild(onlyChk);
+        onlyLbl.appendChild(document.createTextNode(' only files without IMDb ID'));
+        const filterLbl = document.createElement('label');
+        const filterChk = document.createElement('input');
+        filterChk.type = 'checkbox';
+        filterChk.checked = false;
+        filterLbl.appendChild(filterChk);
+        filterLbl.appendChild(document.createTextNode(' only current filter'));
+        const count = document.createElement('span');
+        count.className = 'mw-count';
+        const startBtn = document.createElement('button');
+        startBtn.type = 'button';
+        startBtn.className = 'btn-browser';
+        startBtn.textContent = 'Start matching';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'btn-secondary';
+        closeBtn.textContent = 'Close';
+        closeBtn.addEventListener('click', closeWizard);
+
+        function targetFiles() {
+            let files = allFiles.slice();
+            if (filterChk.checked) {
+                const q = ((document.getElementById('edit-search') || {}).value || '').trim().toLowerCase();
+                if (q) {
+                    files = files.filter(f =>
+                        (f.title || '').toLowerCase().includes(q) ||
+                        (f.imdb_id || '').toLowerCase().includes(q) ||
+                        (f.path || '').toLowerCase().includes(q) ||
+                        (f.name || '').toLowerCase().includes(q));
+                }
+            }
+            if (onlyChk.checked) files = files.filter(f => !f.imdb_id);
+            return files;
+        }
+        function refreshCount() {
+            const n = targetFiles().length;
+            count.textContent = n + ' file' + (n === 1 ? '' : 's');
+            startBtn.disabled = n === 0;
+        }
+        onlyChk.addEventListener('change', refreshCount);
+        filterChk.addEventListener('change', refreshCount);
+        refreshCount();
+
+        head.appendChild(title);
+        head.appendChild(onlyLbl);
+        head.appendChild(filterLbl);
+        head.appendChild(count);
+        head.appendChild(startBtn);
+        head.appendChild(closeBtn);
+        box.appendChild(head);
+
+        const list = document.createElement('div');
+        list.className = 'mw-list';
+        box.appendChild(list);
+
+        const foot = document.createElement('div');
+        foot.className = 'mw-foot';
+        const summary = document.createElement('span');
+        summary.id = 'mw-summary';
+        const selAll = document.createElement('button');
+        selAll.type = 'button';
+        selAll.className = 'btn-secondary';
+        selAll.textContent = 'Select all matched';
+        selAll.addEventListener('click', () => {
+            wizard.rows.forEach(r => { if (r.imdbId) r.apply = true; renderWizardRow(r); });
+            updateWizardFooter();
+        });
+        const selNone = document.createElement('button');
+        selNone.type = 'button';
+        selNone.className = 'btn-secondary';
+        selNone.textContent = 'Select none';
+        selNone.addEventListener('click', () => {
+            wizard.rows.forEach(r => { r.apply = false; renderWizardRow(r); });
+            updateWizardFooter();
+        });
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.id = 'mw-apply';
+        applyBtn.className = 'btn-tv';
+        applyBtn.addEventListener('click', applyWizard);
+        foot.appendChild(summary);
+        foot.appendChild(selAll);
+        foot.appendChild(selNone);
+        foot.appendChild(applyBtn);
+        foot.style.display = 'none';
+        box.appendChild(foot);
+
+        startBtn.addEventListener('click', async () => {
+            const files = targetFiles();
+            if (files.length === 0) return;
+            onlyChk.disabled = filterChk.disabled = startBtn.disabled = true;
+            list.textContent = '';
+            wizard.rows = files.map(file => {
+                const { query, year } = parseQueryAndYear(file);
+                const el = document.createElement('div');
+                list.appendChild(el);
+                return {
+                    file, relPath: fileRelPath(file), query, year, el,
+                    candidates: [], selIdx: -1, title: file.title || '', imdbId: '',
+                    apply: false, posterOn: true, status: 'Queued', statusKind: ''
+                };
+            });
+            wizard.rows.forEach(renderWizardRow);
+            foot.style.display = 'flex';
+            updateWizardFooter();
+
+            let next = 0;
+            let done = 0;
+            const total = wizard.rows.length;
+            const worker = async () => {
+                while (!wizard.cancelled && next < total) {
+                    const row = wizard.rows[next++];
+                    await matchRow(row);
+                    done++;
+                    count.textContent = 'Matched ' + done + ' / ' + total;
+                }
+            };
+            await Promise.all([worker(), worker(), worker()]);
+            if (!wizard.cancelled) {
+                count.textContent = 'Review matches, edit if needed, then Apply';
+            }
+        });
+    }
+
+    async function applyWizard() {
+        const rows = wizard.rows.filter(r => r.apply && r.imdbId);
+        if (rows.length === 0 || wizard.running) return;
+        wizard.running = true;
+        wizard.rows.forEach(renderWizardRow);
+        updateWizardFooter();
+        let ok = 0;
+        for (const row of rows) {
+            if (wizard.cancelled) break;
+            row.status = 'Saving…';
+            row.statusKind = '';
+            renderWizardRow(row);
+            try {
+                const res = await fetch('/api/files/metadata', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: row.relPath, title: (row.title || '').trim(), imdb_id: row.imdbId })
+                });
+                if (!res.ok) throw new Error(((await res.text()).trim()) || ('HTTP ' + res.status));
+                const data = await res.json();
+                if (data.file) row.file = data.file;
+                if (row.posterOn) {
+                    row.status = 'Saved · downloading poster…';
+                    renderWizardRow(row);
+                    const pres = await fetch('/api/files/poster', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ path: row.relPath, imdb_id: row.imdbId })
+                    });
+                    if (pres.ok) {
+                        const pdata = await pres.json();
+                        if (pdata.file) row.file = pdata.file;
+                        row.status = 'Saved + poster ✓';
+                    } else {
+                        row.status = 'Saved ✓ (poster failed: ' + ((await pres.text()).trim() || pres.status) + ')';
+                    }
+                } else {
+                    row.status = 'Saved ✓';
+                }
+                row.statusKind = 'ok';
+                row.apply = false;
+                ok++;
+            } catch (err) {
+                row.status = 'Save failed: ' + err.message;
+                row.statusKind = 'err';
+            }
+            renderWizardRow(row);
+        }
+        wizard.running = false;
+        wizard.rows.forEach(renderWizardRow);
+        updateWizardFooter();
+        const summary = document.getElementById('mw-summary');
+        if (summary) summary.textContent = 'Applied ' + ok + ' of ' + rows.length + '. ' + summary.textContent;
+        await loadFiles();
+    }
+
     const AUDIO_PRESETS = {
         passthrough: { enc_audio: 'no' },
         'spdif-2ch-pcm': { enc_audio: 'yes', enc_audio_codec: 'flac', enc_audio_bitrate: '640k', enc_audio_bitdepth: '16', enc_audio_ch: '2', enc_audio_norm: 'yes' },
@@ -1423,6 +1912,10 @@
     const editSearchEl = document.getElementById('edit-search');
     if (editSearchEl) {
         editSearchEl.addEventListener('input', applyEditSearchFilter);
+    }
+    const matchWizardBtn = document.getElementById('btn-match-wizard');
+    if (matchWizardBtn) {
+        matchWizardBtn.addEventListener('click', openWizard);
     }
     document.addEventListener('paste', e => {
         const editSection = document.getElementById('edit-section');
