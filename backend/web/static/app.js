@@ -19,6 +19,9 @@
     }
 
     function switchTab(tabId) {
+        if (tabId !== 'edit-section') {
+            clearActivePosterTarget();
+        }
         document.querySelectorAll('.content-section').forEach(el => {
             el.style.display = 'none';
         });
@@ -31,6 +34,8 @@
         }
         if (tabId === 'settings-section') {
             loadSettings();
+        } else if (tabId === 'edit-section') {
+            applyEditSearchFilter();
         }
     }
 
@@ -256,8 +261,14 @@
             if (!response.ok) throw new Error('HTTP ' + response.status);
             allFiles = await response.json();
             applySearchFilter();
+            const editSection = document.getElementById('edit-section');
+            if (editSection && editSection.style.display !== 'none') {
+                applyEditSearchFilter();
+            }
         } catch (e) {
             document.getElementById('file-list').textContent = 'Failed to load media files.';
+            const editList = document.getElementById('edit-file-list');
+            if (editList) editList.textContent = 'Failed to load media files.';
         }
     }
 
@@ -274,6 +285,500 @@
             (file.hdr_type || '').toLowerCase().includes(query)
         );
         renderFiles(filtered);
+    }
+
+    let activePosterTarget = null;
+
+    function clearActivePosterTarget() {
+        if (activePosterTarget && activePosterTarget.box) {
+            activePosterTarget.box.classList.remove('active-paste');
+        }
+        activePosterTarget = null;
+    }
+
+    function setActivePosterTarget(target) {
+        if (activePosterTarget && activePosterTarget.box && activePosterTarget.box !== target.box) {
+            activePosterTarget.box.classList.remove('active-paste');
+        }
+        activePosterTarget = target;
+        target.box.classList.add('active-paste');
+        target.box.focus();
+    }
+
+    function fileRelPath(file) {
+        if (file && file.path) return file.path;
+        if (file && file.url) {
+            try {
+                const parsed = new URL(file.url);
+                if (parsed.pathname.startsWith('/stream/')) {
+                    return decodeURIComponent(parsed.pathname.slice('/stream/'.length));
+                }
+            } catch (e) {
+            }
+        }
+        return (file && file.name) || '';
+    }
+
+    function updateCachedFile(updated) {
+        if (!updated) return;
+        const targetPath = fileRelPath(updated);
+        const idx = allFiles.findIndex(f => fileRelPath(f) === targetPath);
+        if (idx >= 0) {
+            allFiles[idx] = updated;
+        }
+        applySearchFilter();
+    }
+
+    function extractImageFromClipboard(clipboardData) {
+        if (!clipboardData) return null;
+        if (clipboardData.items) {
+            for (let i = 0; i < clipboardData.items.length; i++) {
+                const item = clipboardData.items[i];
+                if (item.type && item.type.startsWith('image/')) {
+                    const blob = item.getAsFile();
+                    if (blob) return blob;
+                }
+            }
+        }
+        if (clipboardData.files) {
+            for (let i = 0; i < clipboardData.files.length; i++) {
+                const file = clipboardData.files[i];
+                if (file.type && file.type.startsWith('image/')) {
+                    return file;
+                }
+            }
+        }
+        return null;
+    }
+
+    function renderEditFiles(files) {
+        const container = document.getElementById('edit-file-list');
+        if (!container) return;
+        clearActivePosterTarget();
+        container.textContent = '';
+
+        if (!files || files.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-state';
+            empty.textContent = 'No media files found.';
+            container.appendChild(empty);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        files.forEach(file => {
+            const relPath = fileRelPath(file);
+            let currentFile = file;
+
+            const item = document.createElement('div');
+            item.className = 'edit-item';
+
+            const posterCol = document.createElement('div');
+            posterCol.className = 'edit-poster-col';
+
+            const posterBox = document.createElement('div');
+            posterBox.className = 'edit-poster-box';
+            posterBox.tabIndex = 0;
+            posterBox.setAttribute('role', 'button');
+            posterBox.setAttribute('aria-label', 'Poster field for ' + file.name + '. Click and press Ctrl+V to paste image.');
+
+            const statusEl = document.createElement('span');
+            statusEl.className = 'edit-status';
+
+            function setStatus(msg, kind) {
+                statusEl.textContent = msg || '';
+                statusEl.className = kind ? ('edit-status ' + kind) : 'edit-status';
+            }
+
+            function renderPosterBox(posterUrl) {
+                posterBox.textContent = '';
+                const overlay = document.createElement('div');
+                overlay.className = 'edit-poster-overlay';
+                overlay.textContent = 'Ctrl+V to paste';
+                if (posterUrl) {
+                    const img = document.createElement('img');
+                    img.src = posterUrl;
+                    img.alt = displayTitle(currentFile, true);
+                    img.loading = 'lazy';
+                    img.addEventListener('error', () => {
+                        img.remove();
+                        const ph = document.createElement('div');
+                        ph.className = 'edit-poster-placeholder';
+                        ph.textContent = 'Click & Ctrl+V';
+                        posterBox.insertBefore(ph, overlay);
+                    });
+                    posterBox.appendChild(img);
+                } else {
+                    const ph = document.createElement('div');
+                    ph.className = 'edit-poster-placeholder';
+                    ph.textContent = 'Click & Ctrl+V';
+                    posterBox.appendChild(ph);
+                }
+                posterBox.appendChild(overlay);
+            }
+
+            const posterActions = document.createElement('div');
+            posterActions.className = 'edit-poster-actions';
+
+            const imdbPosterBtn = document.createElement('button');
+            imdbPosterBtn.type = 'button';
+            imdbPosterBtn.className = 'btn-secondary';
+            imdbPosterBtn.textContent = 'IMDb';
+            imdbPosterBtn.title = 'Fetch poster from IMDb number';
+
+            const pastePosterBtn = document.createElement('button');
+            pastePosterBtn.type = 'button';
+            pastePosterBtn.className = 'btn-secondary';
+            pastePosterBtn.textContent = 'Paste';
+            pastePosterBtn.title = 'Paste image from clipboard';
+
+            const clearPosterBtn = document.createElement('button');
+            clearPosterBtn.type = 'button';
+            clearPosterBtn.className = 'btn-danger btn-clear-poster';
+            clearPosterBtn.textContent = '✕';
+            clearPosterBtn.title = 'Remove custom poster';
+            clearPosterBtn.style.display = currentFile.custom_poster ? '' : 'none';
+
+            async function uploadPosterBlob(blob) {
+                const isImgType = blob && ((blob.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(blob.name || ''));
+                if (!isImgType) {
+                    setStatus('Not a supported image.', 'err');
+                    return;
+                }
+                setStatus('Uploading poster…');
+                try {
+                    const fd = new FormData();
+                    fd.append('path', relPath);
+                    fd.append('file', blob, 'poster');
+                    const res = await fetch('/api/files/poster', {
+                        method: 'POST',
+                        body: fd
+                    });
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const data = await res.json();
+                    if (data.file) {
+                        currentFile = data.file;
+                        updateCachedFile(data.file);
+                        renderPosterBox(data.file.poster_url);
+                        clearPosterBtn.style.display = data.file.custom_poster ? '' : 'none';
+                    }
+                    setStatus('Poster saved ✓', 'ok');
+                } catch (err) {
+                    setStatus('Poster upload failed: ' + err.message, 'err');
+                }
+            }
+
+            const posterTarget = {
+                box: posterBox,
+                uploadImage: uploadPosterBlob,
+                setStatus
+            };
+
+            posterBox.addEventListener('click', () => {
+                setActivePosterTarget(posterTarget);
+                setStatus('Poster selected — press Ctrl+V to paste image (or drop an image).');
+            });
+
+            posterBox.addEventListener('keydown', e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActivePosterTarget(posterTarget);
+                    setStatus('Poster selected — press Ctrl+V to paste image (or drop an image).');
+                }
+            });
+
+            ['dragenter', 'dragover'].forEach(type => {
+                posterBox.addEventListener(type, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    posterBox.classList.add('dragover');
+                });
+            });
+            ['dragleave', 'drop'].forEach(type => {
+                posterBox.addEventListener(type, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    posterBox.classList.remove('dragover');
+                });
+            });
+            posterBox.addEventListener('drop', e => {
+                const dt = e.dataTransfer;
+                if (dt && dt.files && dt.files.length > 0) {
+                    uploadPosterBlob(dt.files[0]);
+                }
+            });
+
+            pastePosterBtn.addEventListener('click', async () => {
+                setActivePosterTarget(posterTarget);
+                if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+                    try {
+                        const items = await navigator.clipboard.read();
+                        for (const clipItem of items) {
+                            const imgType = clipItem.types.find(t => t.startsWith('image/'));
+                            if (imgType) {
+                                const blob = await clipItem.getType(imgType);
+                                await uploadPosterBlob(blob);
+                                return;
+                            }
+                        }
+                        setStatus('No image found in clipboard.', 'err');
+                        return;
+                    } catch (err) {
+                        // Fall through to Ctrl+V prompt on denied permission or non-secure context.
+                    }
+                }
+                setStatus('Poster selected — press Ctrl+V to paste clipboard image.');
+            });
+
+            renderPosterBox(currentFile.poster_url);
+            posterActions.appendChild(imdbPosterBtn);
+            posterActions.appendChild(pastePosterBtn);
+            posterActions.appendChild(clearPosterBtn);
+            posterCol.appendChild(posterBox);
+            posterCol.appendChild(posterActions);
+
+            const fieldsCol = document.createElement('div');
+            fieldsCol.className = 'edit-fields';
+
+            const metaRow = document.createElement('div');
+            metaRow.className = 'edit-file-meta';
+            const pathLabel = document.createElement('span');
+            pathLabel.className = 'edit-file-path';
+            pathLabel.textContent = relPath;
+            metaRow.appendChild(pathLabel);
+            if (currentFile.hdr_type) {
+                metaRow.appendChild(createTag(currentFile.hdr_type, false));
+            }
+            fieldsCol.appendChild(metaRow);
+
+            const nameRow = document.createElement('div');
+            nameRow.className = 'edit-field-row';
+            const nameLabel = document.createElement('label');
+            nameLabel.textContent = 'Name';
+            const titleInput = document.createElement('input');
+            titleInput.type = 'text';
+            titleInput.className = 'edit-title-input';
+            titleInput.value = currentFile.title || '';
+            titleInput.placeholder = stripExtension(currentFile.name);
+            nameRow.appendChild(nameLabel);
+            nameRow.appendChild(titleInput);
+            fieldsCol.appendChild(nameRow);
+
+            const imdbRow = document.createElement('div');
+            imdbRow.className = 'edit-field-row';
+            const imdbLabel = document.createElement('label');
+            imdbLabel.textContent = 'IMDb';
+            const imdbInput = document.createElement('input');
+            imdbInput.type = 'text';
+            imdbInput.className = 'edit-imdb-input';
+            imdbInput.value = currentFile.imdb_id || '';
+            imdbInput.placeholder = 'tt0133093 or 0133093';
+            const fetchNameBtn = document.createElement('button');
+            fetchNameBtn.type = 'button';
+            fetchNameBtn.className = 'btn-browser';
+            fetchNameBtn.textContent = 'Get Name';
+            imdbRow.appendChild(imdbLabel);
+            imdbRow.appendChild(imdbInput);
+            imdbRow.appendChild(fetchNameBtn);
+            fieldsCol.appendChild(imdbRow);
+
+            const footerRow = document.createElement('div');
+            footerRow.className = 'edit-row-footer';
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'btn-tv';
+            saveBtn.textContent = 'Save';
+            footerRow.appendChild(saveBtn);
+            footerRow.appendChild(statusEl);
+            fieldsCol.appendChild(footerRow);
+
+            function markDirty() {
+                const changed =
+                    titleInput.value.trim() !== (currentFile.title || '') ||
+                    imdbInput.value.trim() !== (currentFile.imdb_id || '');
+                item.classList.toggle('dirty', changed);
+            }
+
+            titleInput.addEventListener('focus', clearActivePosterTarget);
+            imdbInput.addEventListener('focus', clearActivePosterTarget);
+            titleInput.addEventListener('input', markDirty);
+            imdbInput.addEventListener('input', markDirty);
+
+            async function fetchIMDbName() {
+                const rawId = imdbInput.value.trim();
+                if (!rawId) {
+                    imdbInput.focus();
+                    setStatus('Enter an IMDb number first.', 'err');
+                    return;
+                }
+                fetchNameBtn.disabled = true;
+                setStatus('Looking up IMDb…');
+                try {
+                    const res = await fetch('/api/imdb/lookup?id=' + encodeURIComponent(rawId));
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const info = await res.json();
+                    if (info.imdb_id) {
+                        imdbInput.value = info.imdb_id;
+                    }
+                    if (info.title) {
+                        titleInput.value = info.title;
+                        markDirty();
+                        const yearPart = info.year ? (' (' + info.year + ')') : '';
+                        const posterHint = info.poster_url ? ' · Poster available' : '';
+                        setStatus('Found: ' + info.title + yearPart + posterHint + ' — click Save', 'ok');
+                    } else {
+                        setStatus('No title found for ' + (info.imdb_id || rawId), 'err');
+                    }
+                } catch (err) {
+                    setStatus('IMDb lookup failed: ' + err.message, 'err');
+                } finally {
+                    fetchNameBtn.disabled = false;
+                }
+            }
+
+            async function fetchIMDbPoster() {
+                const rawId = imdbInput.value.trim();
+                if (!rawId) {
+                    imdbInput.focus();
+                    setStatus('Enter an IMDb number first.', 'err');
+                    return;
+                }
+                imdbPosterBtn.disabled = true;
+                setStatus('Downloading poster from IMDb…');
+                try {
+                    const res = await fetch('/api/files/poster', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ path: relPath, imdb_id: rawId })
+                    });
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const data = await res.json();
+                    if (data.imdb && data.imdb.imdb_id) {
+                        imdbInput.value = data.imdb.imdb_id;
+                    }
+                    if (data.file) {
+                        currentFile = data.file;
+                        updateCachedFile(data.file);
+                        renderPosterBox(data.file.poster_url);
+                        clearPosterBtn.style.display = data.file.custom_poster ? '' : 'none';
+                    }
+                    markDirty();
+                    setStatus('IMDb poster saved ✓', 'ok');
+                } catch (err) {
+                    setStatus('IMDb poster failed: ' + err.message, 'err');
+                } finally {
+                    imdbPosterBtn.disabled = false;
+                }
+            }
+
+            async function removeCustomPoster() {
+                clearPosterBtn.disabled = true;
+                setStatus('Removing custom poster…');
+                try {
+                    const res = await fetch('/api/files/poster?path=' + encodeURIComponent(relPath), {
+                        method: 'DELETE'
+                    });
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const data = await res.json();
+                    if (data.file) {
+                        currentFile = data.file;
+                        updateCachedFile(data.file);
+                        renderPosterBox(data.file.poster_url);
+                        clearPosterBtn.style.display = data.file.custom_poster ? '' : 'none';
+                    }
+                    setStatus('Custom poster removed.', 'ok');
+                } catch (err) {
+                    setStatus('Failed to remove poster: ' + err.message, 'err');
+                } finally {
+                    clearPosterBtn.disabled = false;
+                }
+            }
+
+            async function saveMetadata() {
+                saveBtn.disabled = true;
+                setStatus('Saving…');
+                try {
+                    const res = await fetch('/api/files/metadata', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            path: relPath,
+                            title: titleInput.value.trim(),
+                            imdb_id: imdbInput.value.trim()
+                        })
+                    });
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const data = await res.json();
+                    if (data.file) {
+                        currentFile = data.file;
+                        titleInput.value = data.file.title || '';
+                        imdbInput.value = data.file.imdb_id || '';
+                        updateCachedFile(data.file);
+                    }
+                    item.classList.remove('dirty');
+                    setStatus('Saved ✓', 'ok');
+                } catch (err) {
+                    setStatus('Save failed: ' + err.message, 'err');
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            }
+
+            fetchNameBtn.addEventListener('click', fetchIMDbName);
+            imdbPosterBtn.addEventListener('click', fetchIMDbPoster);
+            clearPosterBtn.addEventListener('click', removeCustomPoster);
+            saveBtn.addEventListener('click', saveMetadata);
+            titleInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveMetadata();
+                }
+            });
+            imdbInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    fetchIMDbName();
+                }
+            });
+
+            item.appendChild(posterCol);
+            item.appendChild(fieldsCol);
+            fragment.appendChild(item);
+        });
+
+        container.appendChild(fragment);
+    }
+
+    function applyEditSearchFilter() {
+        const input = document.getElementById('edit-search');
+        const query = (input ? input.value : '').trim().toLowerCase();
+        if (!query) {
+            renderEditFiles(allFiles);
+            return;
+        }
+        const filtered = allFiles.filter(file =>
+            (file.title || '').toLowerCase().includes(query) ||
+            (file.imdb_id || '').toLowerCase().includes(query) ||
+            (file.path || '').toLowerCase().includes(query) ||
+            (file.name || '').toLowerCase().includes(query) ||
+            (file.hdr_type || '').toLowerCase().includes(query)
+        );
+        renderEditFiles(filtered);
     }
 
     const AUDIO_PRESETS = {
@@ -615,6 +1120,27 @@
     });
 
     document.getElementById('file-search').addEventListener('input', applySearchFilter);
+    const editSearchEl = document.getElementById('edit-search');
+    if (editSearchEl) {
+        editSearchEl.addEventListener('input', applyEditSearchFilter);
+    }
+    document.addEventListener('paste', e => {
+        const editSection = document.getElementById('edit-section');
+        if (!editSection || editSection.style.display === 'none' || !activePosterTarget) {
+            return;
+        }
+        const activeEl = document.activeElement;
+        if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+            return;
+        }
+        const imgBlob = extractImageFromClipboard(e.clipboardData);
+        if (!imgBlob) {
+            activePosterTarget.setStatus('Clipboard does not contain an image.', 'err');
+            return;
+        }
+        e.preventDefault();
+        activePosterTarget.uploadImage(imgBlob);
+    });
     document.getElementById('btn-view-mode').addEventListener('click', () => {
         setViewMode(currentViewMode === 'poster' ? 'list' : 'poster', true);
     });

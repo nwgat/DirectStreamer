@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,18 +20,20 @@ import (
 
 // FileItem represents a playable media file and its optional sidecar tracks.
 type FileItem struct {
-	Name        string    `json:"name"`
-	Title       string    `json:"title,omitempty"`
-	IMDbID      string    `json:"imdb_id,omitempty"`
-	URL         string    `json:"url"`
-	SubtitleURL string    `json:"subtitle_url,omitempty"`
-	AudioURL    string    `json:"audio_url,omitempty"`
-	AudioLUFS   *float64  `json:"audio_lufs,omitempty"`
-	AudioPeak   *float64  `json:"audio_peak,omitempty"`
-	PosterURL   string    `json:"poster_url,omitempty"`
-	Type        string    `json:"type"`
-	HDRType     string    `json:"hdr_type"`
-	ModTime     time.Time `json:"-"`
+	Name         string    `json:"name"`
+	Path         string    `json:"path,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	IMDbID       string    `json:"imdb_id,omitempty"`
+	URL          string    `json:"url"`
+	SubtitleURL  string    `json:"subtitle_url,omitempty"`
+	AudioURL     string    `json:"audio_url,omitempty"`
+	AudioLUFS    *float64  `json:"audio_lufs,omitempty"`
+	AudioPeak    *float64  `json:"audio_peak,omitempty"`
+	PosterURL    string    `json:"poster_url,omitempty"`
+	CustomPoster bool      `json:"custom_poster,omitempty"`
+	Type         string    `json:"type"`
+	HDRType      string    `json:"hdr_type"`
+	ModTime      time.Time `json:"-"`
 }
 
 // ExternalAudioExtensions lists supported sidecar audio suffixes in priority order.
@@ -108,6 +111,7 @@ type Scanner struct {
 	hostPort        string
 	cfgStore        *config.Store
 	transcoder      *audio.Transcoder
+	metadataStore   *MetadataStore
 	probeFunc       func(string) ProbeResult
 	posterProbeFunc func(string) (EmbeddedPoster, bool)
 	titleLookup     func(context.Context, string) string
@@ -115,6 +119,7 @@ type Scanner struct {
 
 	cacheMu     sync.RWMutex
 	cachedJSON  []byte
+	cachedItems []FileItem
 	probeCache  map[string]ProbeResult
 	scanMu      sync.Mutex
 	rebuildMu   sync.Mutex
@@ -140,6 +145,45 @@ func NewScanner(mediaDir, hostIP, hostPort string, cfgStore *config.Store) *Scan
 // SetTranscoder attaches an audio.Transcoder used when enc_audio is enabled.
 func (s *Scanner) SetTranscoder(t *audio.Transcoder) {
 	s.transcoder = t
+}
+
+// SetMetadataStore attaches a MetadataStore for per-file title, IMDb ID, and custom poster overrides.
+func (s *Scanner) SetMetadataStore(m *MetadataStore) {
+	s.metadataStore = m
+}
+
+// ResolveMediaPath validates that relPath refers to an existing .mkv or .mp4 file inside mediaDir.
+func (s *Scanner) ResolveMediaPath(relPath string) (cleanPath string, fullPath string, ok bool) {
+	cleaned := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(strings.TrimSpace(relPath), "/")))
+	if cleaned == "." || cleaned == string(filepath.Separator) || strings.HasPrefix(cleaned, "..") {
+		return "", "", false
+	}
+	full := filepath.Join(s.mediaDir, cleaned)
+	rel, err := filepath.Rel(s.mediaDir, full)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", false
+	}
+	info, err := os.Stat(full)
+	if err != nil || info.IsDir() {
+		return "", "", false
+	}
+	ext := strings.ToLower(filepath.Ext(info.Name()))
+	if ext != ".mkv" && ext != ".mp4" {
+		return "", "", false
+	}
+	return filepath.ToSlash(rel), full, true
+}
+
+// FileByPath returns the latest cached FileItem matching cleanPath, if present.
+func (s *Scanner) FileByPath(cleanPath string) (FileItem, bool) {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	for _, item := range s.cachedItems {
+		if item.Path == cleanPath {
+			return item, true
+		}
+	}
+	return FileItem{}, false
 }
 
 // EnqueueAudio checks cache or schedules a single media file for audio transcoding.
@@ -304,6 +348,20 @@ func (s *Scanner) BuildFileList() {
 		}
 
 		probe := s.resolveProbe(cleanPath, path)
+		var meta FileMetadata
+		var hasMeta bool
+		if s.metadataStore != nil {
+			meta, hasMeta = s.metadataStore.Get(cleanPath)
+		}
+
+		customPoster := false
+		if hasMeta && meta.PosterFile != "" {
+			if _, _, ok := s.metadataStore.PosterFilePath(cleanPath); ok {
+				posterURL = s.buildCustomPosterURL(cleanPath, meta.UpdatedAt)
+				customPoster = true
+			}
+		}
+
 		if posterURL == "" && cfg.MkvPoster == "yes" && ext == ".mkv" {
 			if !probe.PosterChecked && s.posterProbeFunc != nil {
 				if _, ok := s.posterProbeFunc(path); ok {
@@ -317,26 +375,35 @@ func (s *Scanner) BuildFileList() {
 		}
 		localProbe[cleanPath] = probe
 
+		imdbID := probe.IMDbID
+		if hasMeta && meta.IMDbID != "" {
+			imdbID = meta.IMDbID
+		}
+
 		var title string
-		if probe.IMDbID != "" && s.titleLookup != nil {
+		if hasMeta && meta.Title != "" {
+			title = meta.Title
+		} else if imdbID != "" && s.titleLookup != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			title = s.titleLookup(ctx, probe.IMDbID)
+			title = s.titleLookup(ctx, imdbID)
 			cancel()
 		}
 
 		files = append(files, FileItem{
-			Name:        info.Name(),
-			Title:       title,
-			IMDbID:      probe.IMDbID,
-			URL:         streamURL,
-			SubtitleURL: subURL,
-			AudioURL:    audioURL,
-			AudioLUFS:   audioLUFS,
-			AudioPeak:   audioPeak,
-			PosterURL:   posterURL,
-			Type:        "video",
-			HDRType:     probe.HDRType,
-			ModTime:     info.ModTime(),
+			Name:         info.Name(),
+			Path:         cleanPath,
+			Title:        title,
+			IMDbID:       imdbID,
+			URL:          streamURL,
+			SubtitleURL:  subURL,
+			AudioURL:     audioURL,
+			AudioLUFS:    audioLUFS,
+			AudioPeak:    audioPeak,
+			PosterURL:    posterURL,
+			CustomPoster: customPoster,
+			Type:         "video",
+			HDRType:      probe.HDRType,
+			ModTime:      info.ModTime(),
 		})
 		return nil
 	})
@@ -358,6 +425,7 @@ func (s *Scanner) BuildFileList() {
 
 	s.cacheMu.Lock()
 	s.cachedJSON = jsonBytes
+	s.cachedItems = files
 	s.probeCache = localProbe
 	s.cacheMu.Unlock()
 
@@ -387,6 +455,18 @@ func (s *Scanner) buildPosterURL(cleanPath string) string {
 		Scheme: "http",
 		Host:   s.hostIP + ":" + s.hostPort,
 		Path:   "/poster/" + cleanPath,
+	}
+	return u.String()
+}
+
+func (s *Scanner) buildCustomPosterURL(cleanPath string, updatedAt int64) string {
+	u := url.URL{
+		Scheme: "http",
+		Host:   s.hostIP + ":" + s.hostPort,
+		Path:   "/custom-poster/" + cleanPath,
+	}
+	if updatedAt > 0 {
+		u.RawQuery = "v=" + strconv.FormatInt(updatedAt, 10)
 	}
 	return u.String()
 }

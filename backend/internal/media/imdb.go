@@ -3,7 +3,9 @@ package media
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -20,21 +22,55 @@ const (
 	defaultWikidataURL     = "https://query.wikidata.org/sparql"
 	titleLookupUserAgent   = "DirectStreamer/1.0 (https://github.com/nwgat/DirectStreamer)"
 	negativeCacheRetention = 10 * time.Minute
+	maxPosterDownloadBytes = 15 << 20 // 15 MiB
 )
 
-var validIMDbIDPattern = regexp.MustCompile(`^tt\d{5,}$`)
+var (
+	validIMDbIDPattern  = regexp.MustCompile(`^tt\d{5,}$`)
+	digitsIMDbIDPattern = regexp.MustCompile(`^\d{5,}$`)
+	inlineIMDbIDPattern = regexp.MustCompile(`(?i)\b(tt\d{5,})\b`)
+)
 
-// TitleResolver resolves IMDb IDs to English titles via IMDb and Wikidata,
-// persisting resolved entries to an optional on-disk JSON cache.
+// IMDbInfo holds title metadata and poster URL retrieved from IMDb.
+type IMDbInfo struct {
+	IMDbID    string `json:"imdb_id"`
+	Title     string `json:"title"`
+	Year      int    `json:"year,omitempty"`
+	PosterURL string `json:"poster_url,omitempty"`
+}
+
+// NormalizeIMDbID normalizes an IMDb identifier from "tt0133093", "0133093",
+// or an IMDb URL into lowercase "tt<digits>". Returns "" if invalid.
+func NormalizeIMDbID(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	if validIMDbIDPattern.MatchString(lower) {
+		return lower
+	}
+	if digitsIMDbIDPattern.MatchString(lower) {
+		return "tt" + lower
+	}
+	if match := inlineIMDbIDPattern.FindStringSubmatch(s); len(match) >= 2 {
+		return strings.ToLower(match[1])
+	}
+	return ""
+}
+
+// TitleResolver resolves IMDb IDs to English titles and posters via IMDb and Wikidata,
+// persisting resolved titles to an optional on-disk JSON cache.
 type TitleResolver struct {
 	cachePath   string
 	httpClient  *http.Client
 	imdbBaseURL string
 	wikidataURL string
 
-	mu     sync.RWMutex
-	cache  map[string]string
-	failed map[string]time.Time
+	mu        sync.RWMutex
+	cache     map[string]string
+	infoCache map[string]IMDbInfo
+	failed    map[string]time.Time
 }
 
 // NewTitleResolver creates a TitleResolver backed by an optional JSON cache file.
@@ -42,21 +78,28 @@ func NewTitleResolver(cachePath string) *TitleResolver {
 	r := &TitleResolver{
 		cachePath: cachePath,
 		httpClient: &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout: 10 * time.Second,
 		},
 		imdbBaseURL: defaultIMDbBaseURL,
 		wikidataURL: defaultWikidataURL,
 		cache:       make(map[string]string),
+		infoCache:   make(map[string]IMDbInfo),
 		failed:      make(map[string]time.Time),
 	}
 	r.loadCache()
 	return r
 }
 
+// SetEndpoints overrides the IMDb and Wikidata endpoint URLs (useful for tests).
+func (r *TitleResolver) SetEndpoints(imdbBaseURL, wikidataURL string) {
+	r.imdbBaseURL = imdbBaseURL
+	r.wikidataURL = wikidataURL
+}
+
 // Resolve returns the English title for imdbID, or "" if unavailable.
 func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
-	id := strings.ToLower(strings.TrimSpace(imdbID))
-	if !validIMDbIDPattern.MatchString(id) {
+	id := NormalizeIMDbID(imdbID)
+	if id == "" {
 		return ""
 	}
 
@@ -71,7 +114,8 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 	}
 	r.mu.RUnlock()
 
-	title, err := r.lookupIMDb(ctx, id)
+	info, err := r.lookupIMDbInfo(ctx, id)
+	title := info.Title
 	if err != nil || title == "" {
 		if err != nil {
 			log.Printf("⚠️ IMDb lookup failed for %s: %v; trying Wikidata", id, err)
@@ -81,6 +125,8 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 			log.Printf("⚠️ Wikidata lookup failed for %s: %v", id, wikiErr)
 		}
 		title = wikiTitle
+		info.Title = strings.TrimSpace(title)
+		info.IMDbID = id
 	}
 
 	title = strings.TrimSpace(title)
@@ -91,25 +137,136 @@ func (r *TitleResolver) Resolve(ctx context.Context, imdbID string) string {
 		return ""
 	}
 
-	r.mu.Lock()
-	r.cache[id] = title
-	delete(r.failed, id)
-	snapshot := make(map[string]string, len(r.cache))
-	for k, v := range r.cache {
-		snapshot[k] = v
-	}
-	r.mu.Unlock()
-
-	r.saveCache(snapshot)
+	r.recordResolved(id, info)
 	log.Printf("🎬 Resolved IMDb %s -> %q", id, title)
 	return title
 }
 
-func (r *TitleResolver) lookupIMDb(ctx context.Context, imdbID string) (string, error) {
+// LookupInfo resolves an IMDb ID to its English title, release year, and poster URL.
+func (r *TitleResolver) LookupInfo(ctx context.Context, rawIMDbID string) (IMDbInfo, error) {
+	id := NormalizeIMDbID(rawIMDbID)
+	if id == "" {
+		return IMDbInfo{}, fmt.Errorf("invalid IMDb ID %q", rawIMDbID)
+	}
+
+	r.mu.RLock()
+	cachedInfo, hasInfo := r.infoCache[id]
+	cachedTitle := r.cache[id]
+	r.mu.RUnlock()
+	if hasInfo && cachedInfo.Title != "" && cachedInfo.PosterURL != "" {
+		return cachedInfo, nil
+	}
+
+	info, err := r.lookupIMDbInfo(ctx, id)
+	if err != nil || info.Title == "" {
+		if err != nil {
+			log.Printf("⚠️ IMDb lookup failed for %s: %v", id, err)
+		}
+		if cachedTitle != "" {
+			info.IMDbID = id
+			info.Title = cachedTitle
+		} else {
+			wikiTitle, wikiErr := r.lookupWikidata(ctx, id)
+			if wikiErr != nil {
+				log.Printf("⚠️ Wikidata lookup failed for %s: %v", id, wikiErr)
+			}
+			info.IMDbID = id
+			info.Title = strings.TrimSpace(wikiTitle)
+		}
+	}
+
+	if info.Title == "" && info.PosterURL == "" {
+		if err != nil {
+			return IMDbInfo{}, fmt.Errorf("could not resolve IMDb %s: %w", id, err)
+		}
+		return IMDbInfo{}, fmt.Errorf("no IMDb entry found for %s", id)
+	}
+
+	info.IMDbID = id
+	r.recordResolved(id, info)
+	return info, nil
+}
+
+// DownloadPoster fetches the poster image for the given IMDb ID.
+func (r *TitleResolver) DownloadPoster(ctx context.Context, rawIMDbID string) ([]byte, string, IMDbInfo, error) {
+	info, err := r.LookupInfo(ctx, rawIMDbID)
+	if err != nil {
+		return nil, "", IMDbInfo{}, err
+	}
+	if info.PosterURL == "" {
+		return nil, "", info, fmt.Errorf("no poster available on IMDb for %s", info.IMDbID)
+	}
+	parsed, err := url.Parse(info.PosterURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, "", info, errors.New("invalid poster URL from IMDb")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.PosterURL, nil)
+	if err != nil {
+		return nil, "", info, err
+	}
+	req.Header.Set("User-Agent", titleLookupUserAgent)
+
+	resp, err := r.httpClient.Do(req)
+	if err != nil {
+		return nil, "", info, fmt.Errorf("failed to download IMDb poster: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", info, fmt.Errorf("IMDb poster download returned HTTP %d", resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPosterDownloadBytes+1))
+	if err != nil {
+		return nil, "", info, fmt.Errorf("failed to read IMDb poster: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, "", info, errors.New("downloaded IMDb poster is empty")
+	}
+	if len(data) > maxPosterDownloadBytes {
+		return nil, "", info, errors.New("downloaded IMDb poster exceeds 15MB limit")
+	}
+
+	mimeType := DetectImageMIME(data, resp.Header.Get("Content-Type"))
+	if mimeType == "" {
+		return nil, "", info, errors.New("IMDb poster is not a supported image format")
+	}
+	return data, mimeType, info, nil
+}
+
+func (r *TitleResolver) recordResolved(id string, info IMDbInfo) {
+	info.IMDbID = id
+	info.Title = strings.TrimSpace(info.Title)
+	info.PosterURL = strings.TrimSpace(info.PosterURL)
+
+	r.mu.Lock()
+	var snapshot map[string]string
+	if info.Title != "" {
+		if r.cache[id] != info.Title {
+			r.cache[id] = info.Title
+			snapshot = make(map[string]string, len(r.cache))
+			for k, v := range r.cache {
+				snapshot[k] = v
+			}
+		}
+		delete(r.failed, id)
+	}
+	if info.Title != "" || info.PosterURL != "" {
+		r.infoCache[id] = info
+	}
+	r.mu.Unlock()
+
+	if snapshot != nil {
+		r.saveCache(snapshot)
+	}
+}
+
+func (r *TitleResolver) lookupIMDbInfo(ctx context.Context, imdbID string) (IMDbInfo, error) {
 	endpoint := fmt.Sprintf("%s/suggestion/t/%s.json", strings.TrimRight(r.imdbBaseURL, "/"), url.PathEscape(imdbID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", err
+		return IMDbInfo{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
@@ -117,31 +274,41 @@ func (r *TitleResolver) lookupIMDb(ctx context.Context, imdbID string) (string, 
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return IMDbInfo{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return IMDbInfo{}, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
 	var payload struct {
 		D []struct {
 			ID string `json:"id"`
 			L  string `json:"l"`
+			Y  int    `json:"y"`
+			I  *struct {
+				ImageURL string `json:"imageUrl"`
+			} `json:"i"`
 		} `json:"d"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return "", err
+		return IMDbInfo{}, err
 	}
 	for _, entry := range payload.D {
 		if strings.EqualFold(entry.ID, imdbID) {
-			if title := strings.TrimSpace(entry.L); title != "" {
-				return title, nil
+			info := IMDbInfo{
+				IMDbID: imdbID,
+				Title:  strings.TrimSpace(entry.L),
+				Year:   entry.Y,
 			}
+			if entry.I != nil {
+				info.PosterURL = strings.TrimSpace(entry.I.ImageURL)
+			}
+			return info, nil
 		}
 	}
-	return "", nil
+	return IMDbInfo{}, nil
 }
 
 func (r *TitleResolver) lookupWikidata(ctx context.Context, imdbID string) (string, error) {
