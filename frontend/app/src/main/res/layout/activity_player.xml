@@ -2,12 +2,14 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:app="http://schemas.android.com/apk/res-auto"
 	android:layout_width="match_parent"
-	android:layout_height="match_parent">
+	android:layout_height="match_parent"
+	android:background="#FF000000">
 
 	<androidx.media3.ui.PlayerView
 		android:id="@+id/player_view"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
+		android:background="#FF000000"
 		app:keep_content_on_player_reset="true"
 		app:shutter_background_color="#000000"
 		app:surface_type="surface_view"
