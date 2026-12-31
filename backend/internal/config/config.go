@@ -38,6 +38,10 @@ type AppConfig struct {
 	ViewMode         string `json:"view_mode"`
 	SortMode         string `json:"sort_mode"`
 	MkvPoster        string `json:"mkv_poster"`
+	// Poster thumbnail widths in px ("0" = original image).
+	ThumbPosterWidth string `json:"thumb_poster_width"`
+	ThumbListWidth   string `json:"thumb_list_width"`
+	ThumbTvWidth     string `json:"thumb_tv_width"`
 }
 
 // Default returns an AppConfig populated with safe fallback defaults.
@@ -68,6 +72,9 @@ func Default() AppConfig {
 		ViewMode:         "list",
 		SortMode:         "recent",
 		MkvPoster:        "no",
+		ThumbPosterWidth: "400",
+		ThumbListWidth:   "120",
+		ThumbTvWidth:     "600",
 	}
 }
 

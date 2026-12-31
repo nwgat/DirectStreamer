@@ -1,8 +1,22 @@
 (() => {
     let logEventSource = null;
     let allFiles = [];
+    // Poster thumbnail widths (px); 0 = original. Overridden by /api/config.
+    const thumbWidths = { poster: 400, list: 120 };
+
+    function parseThumbWidth(raw, fallback) {
+        const n = parseInt(raw, 10);
+        return Number.isFinite(n) && n >= 0 ? Math.min(n, 1280) : fallback;
+    }
+
+    function applyThumbConfig(data) {
+        thumbWidths.poster = parseThumbWidth(data.thumb_poster_width, 400);
+        thumbWidths.list = parseThumbWidth(data.thumb_list_width, 120);
+    }
+
     // Request a server-downscaled poster (backend ?w= thumbnails).
     function thumbUrl(url, width) {
+        if (!width) return url;
         return url + (url.includes('?') ? '&' : '?') + 'w=' + width;
     }
 
@@ -220,7 +234,7 @@
 
                 if (file.poster_url) {
                     const img = document.createElement('img');
-                    img.src = thumbUrl(file.poster_url, 400);
+                    img.src = thumbUrl(file.poster_url, thumbWidths.poster);
                     img.alt = label;
                     img.loading = 'lazy';
                     img.addEventListener('error', () => {
@@ -279,7 +293,7 @@
                 if (file.poster_url) {
                     const thumb = document.createElement('img');
                     thumb.className = 'file-thumb';
-                    thumb.src = thumbUrl(file.poster_url, 120);
+                    thumb.src = thumbUrl(file.poster_url, thumbWidths.list);
                     thumb.alt = '';
                     thumb.loading = 'lazy';
                     thumb.addEventListener('error', () => thumb.remove());
@@ -1166,6 +1180,9 @@
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
             document.getElementById('cfg-sort-mode').value = normalizeSortMode(data.sort_mode);
             document.getElementById('cfg-mkv-poster').value = data.mkv_poster || 'no';
+            document.getElementById('cfg-thumb-poster-width').value = data.thumb_poster_width || '400';
+            document.getElementById('cfg-thumb-list-width').value = data.thumb_list_width || '120';
+            document.getElementById('cfg-thumb-tv-width').value = data.thumb_tv_width || '600';
         } catch (e) {
             alert('Failed to load settings.');
         }
@@ -1200,7 +1217,10 @@
             enc_audio_workers: document.getElementById('cfg-enc-audio-workers').value.trim() || 'auto',
             view_mode: document.getElementById('cfg-view-mode').value,
             sort_mode: normalizeSortMode(document.getElementById('cfg-sort-mode').value),
-            mkv_poster: document.getElementById('cfg-mkv-poster').value
+            mkv_poster: document.getElementById('cfg-mkv-poster').value,
+            thumb_poster_width: String(parseThumbWidth(document.getElementById('cfg-thumb-poster-width').value, 400)),
+            thumb_list_width: String(parseThumbWidth(document.getElementById('cfg-thumb-list-width').value, 120)),
+            thumb_tv_width: String(parseThumbWidth(document.getElementById('cfg-thumb-tv-width').value, 600))
         };
 
         try {
@@ -1211,6 +1231,8 @@
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             currentEncAudio = payload.enc_audio;
+            applyThumbConfig(payload);
+            if (allFiles.length) renderFiles(allFiles);
             setViewMode(payload.view_mode, true);
             setSortMode(payload.sort_mode, true);
             applySearchFilter();
@@ -1503,6 +1525,7 @@
             if (!res.ok) return;
             const data = await res.json();
             currentEncAudio = data.enc_audio || 'no';
+            applyThumbConfig(data);
             let changed = false;
             if (!hasLocalViewMode && (data.view_mode === 'poster' || data.view_mode === 'list')) {
                 currentViewMode = data.view_mode;

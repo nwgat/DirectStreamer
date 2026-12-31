@@ -1,6 +1,7 @@
 package ninja.nwgat.directstreamer.ui
 
 import android.content.Context
+import ninja.nwgat.directstreamer.config.AppConfig
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -23,9 +24,6 @@ object PosterLoader {
     private const val MAX_DECODE_WIDTH = 600
     private const val MAX_DECODE_HEIGHT = 900
 
-    // Server-side thumbnail width (backend downscales via ?w=); matches decode cap.
-    private const val THUMB_WIDTH = MAX_DECODE_WIDTH
-
     // Bounded parallelism so posters for visible rows arrive quickly instead of
     // the whole list competing for bandwidth at once.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -47,8 +45,12 @@ object PosterLoader {
             .build()
     }
 
-    private fun thumbUrl(url: String): String =
-        url + (if (url.contains('?')) "&" else "?") + "w=" + THUMB_WIDTH
+    // Backend downscales via ?w= (width from config thumb_tv_width; 0 = original).
+    private fun thumbUrl(url: String): String {
+        val w = AppConfig.thumbTvWidth
+        if (w <= 0) return url
+        return url + (if (url.contains('?')) "&" else "?") + "w=" + w
+    }
 
     private val cache: LruCache<String, Bitmap> = run {
         val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
