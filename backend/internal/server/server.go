@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -565,9 +566,7 @@ func (s *Server) handleMKVPoster(w http.ResponseWriter, r *http.Request) {
 		} {
 			cachePath := filepath.Join(s.deps.PosterCacheDir, cacheKey+candidate.ext)
 			if st, err := os.Stat(cachePath); err == nil && st.Size() > 0 {
-				w.Header().Set("Content-Type", candidate.mime)
-				w.Header().Set("Cache-Control", "public, max-age=86400")
-				http.ServeFile(w, r, cachePath)
+				s.servePosterImage(w, r, cachePath, candidate.mime, st)
 				return
 			}
 		}
@@ -615,9 +614,12 @@ func (s *Server) handleMKVPoster(w http.ResponseWriter, r *http.Request) {
 		defer os.Remove(tmpPath)
 	}
 
-	w.Header().Set("Content-Type", poster.MimeType)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	http.ServeFile(w, r, servePath)
+	st, err := os.Stat(servePath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.servePosterImage(w, r, servePath, poster.MimeType, st)
 }
 
 const maxPosterUploadBytes = 15 << 20 // 15 MiB
@@ -929,9 +931,75 @@ func (s *Server) handleCustomPoster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", mimeType)
+	st, err := os.Stat(posterPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.servePosterImage(w, r, posterPath, mimeType, st)
+}
+
+const (
+	minThumbWidth = 64
+	maxThumbWidth = 1280
+)
+
+// servePosterImage serves srcPath, or a cached downscaled JPEG when the
+// request carries ?w=<width>. Falls back to the original on any failure.
+func (s *Server) servePosterImage(w http.ResponseWriter, r *http.Request, srcPath, mimeType string, info os.FileInfo) {
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	http.ServeFile(w, r, posterPath)
+	if width, err := strconv.Atoi(r.URL.Query().Get("w")); err == nil && width > 0 && s.deps.PosterCacheDir != "" {
+		if width < minThumbWidth {
+			width = minThumbWidth
+		} else if width > maxThumbWidth {
+			width = maxThumbWidth
+		}
+		if thumb, err := s.posterThumb(srcPath, info, width); err == nil {
+			w.Header().Set("Content-Type", "image/jpeg")
+			http.ServeFile(w, r, thumb)
+			return
+		} else {
+			log.Printf("⚠️ Poster thumbnail failed for %s: %v", filepath.Base(srcPath), err)
+		}
+	}
+	w.Header().Set("Content-Type", mimeType)
+	http.ServeFile(w, r, srcPath)
+}
+
+// posterThumb returns a cached JPEG scaled to width (never upscaled), generating it with ffmpeg if needed.
+func (s *Server) posterThumb(srcPath string, info os.FileInfo, width int) (string, error) {
+	dir := filepath.Join(s.deps.PosterCacheDir, "thumbs")
+	key := posterCacheKey(srcPath+"|w"+strconv.Itoa(width), info)
+	out := filepath.Join(dir, key+".jpg")
+	if st, err := os.Stat(out); err == nil && st.Size() > 0 {
+		return out, nil
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, "thumb-*.jpg")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	vf := fmt.Sprintf("scale='min(%d,iw)':-2:flags=lanczos", width)
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-y", "-i", srcPath,
+		"-vf", vf, "-frames:v", "1", "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", tmpPath)
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("ffmpeg scale: %w", err)
+	}
+	if st, err := os.Stat(tmpPath); err != nil || st.Size() == 0 {
+		return "", fmt.Errorf("empty thumbnail")
+	}
+	if err := os.Rename(tmpPath, out); err != nil {
+		return "", err
+	}
+	return out, nil
 }
 
 func posterCacheKey(cleanPath string, info os.FileInfo) string {
