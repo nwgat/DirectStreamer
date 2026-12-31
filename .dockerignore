@@ -1,0 +1,19 @@
+.git
+.github
+.env
+README.md
+GEMINI.md
+setup.sh
+gen-keystore.sh
+icon.svg
+logo.svg
+
+# Exclude runtime state/keys but keep signing.keystore for APK signing
+ds-store/*
+!ds-store/signing.keystore
+
+# Exclude local Android/Rust build caches and outputs
+frontend/.gradle
+frontend/build
+frontend/app/build
+frontend/rust/dovi_jni/target
