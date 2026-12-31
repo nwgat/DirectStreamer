@@ -124,14 +124,14 @@ class DoviExtractorsFactory(
                     .build()
                 Log.i(
                     TAG,
-                    "✨ [DV7->8.1] Converting video track live: codecs=$codecs -> $rewrittenCodecs " +
+                    "✨ [libdovi REAL-TIME DV7->8.1] Active: codecs=$codecs -> $rewrittenCodecs " +
                         "(naluLengthSize=$naluLengthSize)"
                 )
                 delegate.format(rewrittenFormat)
             } else {
                 active = false
                 if (isP7 && AppConfig.dv7To81 && !DoviBridge.isAvailable) {
-                    Log.w(TAG, "⚠️ [DV7->8.1] Requested, but libdovi_jni is unavailable; leaving track unchanged")
+                    Log.w(TAG, "⚠️ [libdovi REAL-TIME DV7->8.1] Requested, but libdovi_jni is unavailable; leaving track unchanged")
                 }
                 delegate.format(format)
             }
@@ -194,14 +194,14 @@ class DoviExtractorsFactory(
                 loggedFirstConversion = true
                 Log.i(
                     TAG,
-                    "✨ [DV7->8.1] First sample converted (${stats.framing}): ${raw.size} -> ${converted.size} bytes " +
+                    "✨ [libdovi REAL-TIME DV7->8.1] First sample converted (${stats.framing}): ${raw.size} -> ${converted.size} bytes " +
                         "(elDropped=${stats.elDropped}, rpuConverted=${stats.rpuConverted}, rpuFailed=${stats.rpuFailed})"
                 )
             } else if (!loggedFirstConversion && stats.framing != "passthrough") {
                 loggedFirstConversion = true
                 Log.i(
                     TAG,
-                    "ℹ️ [DV7->8.1] First sample seen (${stats.framing}, ${raw.size} bytes): no EL/RPU NALUs found yet"
+                    "ℹ️ [libdovi REAL-TIME DV7->8.1] First sample seen (${stats.framing}, ${raw.size} bytes): no EL/RPU NALUs found yet"
                 )
             }
 
