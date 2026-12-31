@@ -64,7 +64,7 @@ func TestServerRoutes(t *testing.T) {
 	}
 
 	// Config POST + GET
-	payload, _ := json.Marshal(config.AppConfig{TvIP: "192.168.1.99", ShowToasts: "no"})
+	payload, _ := json.Marshal(config.AppConfig{TvIP: "192.168.1.99", ShowToasts: "no", PauseRemaining: "no"})
 	req = httptest.NewRequest(http.MethodPost, "/api/config", bytes.NewReader(payload))
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -81,7 +81,7 @@ func TestServerRoutes(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if got.TvIP != "192.168.1.99" || got.ShowToasts != "no" {
+	if got.TvIP != "192.168.1.99" || got.ShowToasts != "no" || got.PauseRemaining != "no" {
 		t.Fatalf("unexpected config after POST: %+v", got)
 	}
 }

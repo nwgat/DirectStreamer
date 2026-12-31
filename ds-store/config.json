@@ -6,6 +6,7 @@
   "logcat_hdmi": "no",
   "logcat_full": "no",
   "show_toasts": "yes",
+  "pause_remaining": "yes",
   "fallback": "yes",
   "dvforce": "yes",
   "dv7to81": "no",
