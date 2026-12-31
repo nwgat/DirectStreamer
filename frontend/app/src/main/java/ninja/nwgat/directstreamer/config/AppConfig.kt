@@ -16,6 +16,8 @@ object AppConfig {
     @Volatile var tvNormLimiter: Boolean = true
     @Volatile var viewMode: String = "list"
     @Volatile var sortMode: String = "recent"
+    /** Server-side poster thumbnail width in px; 0 = original image. */
+    @Volatile var thumbTvWidth: Int = 600
     @Volatile var onConfigChanged: (() -> Unit)? = null
 
     fun updateFromJson(json: JSONObject) {
@@ -39,6 +41,9 @@ object AppConfig {
         }
         if (json.has("sort_mode")) {
             sortMode = normalizeSortMode(json.optString("sort_mode", "recent"))
+        }
+        json.optString("thumb_tv_width", "").toIntOrNull()?.let {
+            if (it in 0..1280) thumbTvWidth = it
         }
         onConfigChanged?.invoke()
     }
