@@ -9,6 +9,7 @@
 <body>
     <nav class="nav-menu">
         <a href="#files" data-tab="file-list-section" class="nav-link active">filelist</a> <span>|</span>
+        <a href="#edit" data-tab="edit-section" class="nav-link">edit</a> <span>|</span>
         <a href="#play-url" data-tab="play-url-section" class="nav-link">play url</a> <span>|</span>
         <a href="#settings" data-tab="settings-section" class="nav-link">settings</a> <span>|</span>
         <a href="#logs" data-tab="logs-section" class="nav-link">logs</a> <span>|</span>
@@ -21,6 +22,14 @@
             <button id="btn-view-mode" class="btn-view-mode" type="button" title="Toggle between List and Horizontal 1-Poster High view">Poster Mode</button>
         </div>
         <div id="file-list">Loading files...</div>
+    </section>
+
+    <section id="edit-section" class="content-section">
+        <div class="search-bar">
+            <input type="search" id="edit-search" placeholder="Filter files to edit..." autocomplete="off">
+        </div>
+        <div class="edit-hint">Click a poster box and press Ctrl+V (or drop an image) to paste from clipboard, or fetch name &amp; poster from an IMDb number.</div>
+        <div id="edit-file-list">Loading files...</div>
     </section>
 
     <section id="play-url-section" class="content-section">

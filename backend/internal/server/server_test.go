@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -262,3 +264,169 @@ func TestHandleTVRegister(t *testing.T) {
 		t.Fatalf("expected tv_ip 192.168.1.88, got %q", got)
 	}
 }
+
+func TestEditMetadataAndPosterEndpoints(t *testing.T) {
+	pngBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+		0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+		0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+		0x42, 0x60, 0x82,
+	}
+
+	var imdbSrv *httptest.Server
+	imdbSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/suggestion/t/tt0133093.json":
+			_, _ = w.Write([]byte(`{"d":[{"id":"tt0133093","l":"The Matrix","y":1999,"i":{"imageUrl":"` + imdbSrv.URL + `/matrix.png"}}]}`))
+		case "/matrix.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer imdbSrv.Close()
+
+	mediaDir := t.TempDir()
+	dataDir := t.TempDir()
+	publicDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mediaDir, "Matrix.mkv"), []byte("video"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgStore := config.NewStore(filepath.Join(dataDir, "config.json"))
+	resolver := media.NewTitleResolver(filepath.Join(dataDir, "imdb-cache.json"))
+	resolver.SetEndpoints(imdbSrv.URL, imdbSrv.URL+"/unused")
+	metaStore := media.NewMetadataStore(filepath.Join(dataDir, "metadata.json"), filepath.Join(dataDir, "custom-posters"))
+	scanner := media.NewScanner(mediaDir, "127.0.0.1", "8282", cfgStore)
+	scanner.SetProbeFunc(func(string) string { return "SDR" })
+	scanner.SetTitleResolver(resolver)
+	scanner.SetMetadataStore(metaStore)
+	scanner.BuildFileList()
+
+	srv := New(Dependencies{
+		ConfigStore:   cfgStore,
+		Scanner:       scanner,
+		MetadataStore: metaStore,
+		TitleResolver: resolver,
+		Broadcaster:   logging.NewBroadcasterWithWriter(&bytes.Buffer{}, 10),
+		MediaDir:      mediaDir,
+		PublicDir:     publicDir,
+	})
+
+	// 1. Index includes edit tab.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-tab="edit-section"`) {
+		t.Fatalf("expected edit tab in index.html, got code=%d", rec.Code)
+	}
+
+	// 2. IMDb lookup endpoint normalizes digits and returns title + poster_url.
+	req = httptest.NewRequest(http.MethodGet, "/api/imdb/lookup?id=0133093", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/imdb/lookup, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var imdbInfo media.IMDbInfo
+	if err := json.NewDecoder(rec.Body).Decode(&imdbInfo); err != nil {
+		t.Fatal(err)
+	}
+	if imdbInfo.IMDbID != "tt0133093" || imdbInfo.Title != "The Matrix" || imdbInfo.PosterURL == "" {
+		t.Fatalf("unexpected IMDb lookup response: %+v", imdbInfo)
+	}
+
+	// 3. Save metadata override (name + IMDb ID).
+	req = httptest.NewRequest(http.MethodPost, "/api/files/metadata", strings.NewReader(`{"path":"Matrix.mkv","title":"The Matrix Reloaded Edit","imdb_id":"0133093"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/files/metadata, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var metaResp struct {
+		Status string         `json:"status"`
+		File   media.FileItem `json:"file"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&metaResp); err != nil {
+		t.Fatal(err)
+	}
+	if metaResp.File.Title != "The Matrix Reloaded Edit" || metaResp.File.IMDbID != "tt0133093" {
+		t.Fatalf("unexpected metadata update response: %+v", metaResp.File)
+	}
+
+	// 4. Upload clipboard poster image via multipart form.
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("path", "Matrix.mkv")
+	part, err := writer.CreateFormFile("file", "clipboard.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(pngBytes)
+	_ = writer.Close()
+
+	req = httptest.NewRequest(http.MethodPost, "/api/files/poster", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for multipart poster upload, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var posterResp struct {
+		File media.FileItem `json:"file"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&posterResp); err != nil {
+		t.Fatal(err)
+	}
+	if !posterResp.File.CustomPoster || !strings.Contains(posterResp.File.PosterURL, "/custom-poster/Matrix.mkv?v=") {
+		t.Fatalf("unexpected poster upload file item: %+v", posterResp.File)
+	}
+
+	// 5. Serve custom poster via /custom-poster/.
+	req = httptest.NewRequest(http.MethodGet, "/custom-poster/Matrix.mkv", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), pngBytes) {
+		t.Fatalf("unexpected /custom-poster/ response: code=%d ct=%q len=%d", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
+
+	// 6. Fetch poster from IMDb via JSON POST /api/files/poster.
+	req = httptest.NewRequest(http.MethodPost, "/api/files/poster", strings.NewReader(`{"path":"Matrix.mkv","imdb_id":"tt0133093"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for IMDb poster fetch, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Delete custom poster.
+	req = httptest.NewRequest(http.MethodDelete, "/api/files/poster?path=Matrix.mkv", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for DELETE /api/files/poster, got %d: %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/custom-poster/Matrix.mkv", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after deleting custom poster, got %d", rec.Code)
+	}
+
+	// 8. Reject path traversal.
+	req = httptest.NewRequest(http.MethodPost, "/api/files/metadata", strings.NewReader(`{"path":"../etc/passwd","title":"bad"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for traversal path, got %d", rec.Code)
+	}
+}
+

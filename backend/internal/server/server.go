@@ -30,6 +30,8 @@ import (
 type Dependencies struct {
 	ConfigStore    *config.Store
 	Scanner        *media.Scanner
+	MetadataStore  *media.MetadataStore
+	TitleResolver  *media.TitleResolver
 	Broadcaster    *logging.Broadcaster
 	Relay          *relay.Hub
 	MediaDir       string
@@ -81,6 +83,9 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(s.staticFS))))
 	s.mux.HandleFunc("/api/logs", s.handleLogs)
 	s.mux.HandleFunc("/api/files", s.handleFiles)
+	s.mux.HandleFunc("/api/files/metadata", s.handleFileMetadata)
+	s.mux.HandleFunc("/api/files/poster", s.handleFilePoster)
+	s.mux.HandleFunc("/api/imdb/lookup", s.handleIMDbLookup)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/audio/encode", s.handleAudioEncode)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
@@ -95,6 +100,7 @@ func (s *Server) registerRoutes() {
 	if s.audioHandler != nil {
 		s.mux.Handle("/audio-cache/", s.audioHandler)
 	}
+	s.mux.HandleFunc("/custom-poster/", s.handleCustomPoster)
 	s.mux.HandleFunc("/poster/", s.handleMKVPoster)
 	s.mux.Handle("/stream/", s.streamHandler)
 	s.mux.Handle("/download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.deps.PublicDir))))
@@ -605,6 +611,284 @@ func (s *Server) handleMKVPoster(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", poster.MimeType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeFile(w, r, servePath)
+}
+
+const maxPosterUploadBytes = 15 << 20 // 15 MiB
+
+func (s *Server) handleIMDbLookup(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.deps.TitleResolver == nil {
+		http.Error(w, "IMDb resolver unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	rawID := strings.TrimSpace(r.URL.Query().Get("id"))
+	if media.NormalizeIMDbID(rawID) == "" {
+		http.Error(w, "Invalid IMDb ID (expected e.g. tt0133093 or 0133093)", http.StatusBadRequest)
+		return
+	}
+
+	info, err := s.deps.TitleResolver.LookupInfo(r.Context(), rawID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(info)
+}
+
+type fileMetadataRequest struct {
+	Path   string `json:"path"`
+	Title  string `json:"title"`
+	IMDbID string `json:"imdb_id"`
+}
+
+func (s *Server) handleFileMetadata(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.deps.MetadataStore == nil || s.deps.Scanner == nil {
+		http.Error(w, "Metadata editing unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req fileMetadataRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&req); err != nil {
+		http.Error(w, "Bad JSON", http.StatusBadRequest)
+		return
+	}
+
+	cleanPath, _, ok := s.deps.Scanner.ResolveMediaPath(req.Path)
+	if !ok {
+		http.Error(w, "Media file not found", http.StatusNotFound)
+		return
+	}
+
+	if strings.TrimSpace(req.IMDbID) != "" && media.NormalizeIMDbID(req.IMDbID) == "" {
+		http.Error(w, "Invalid IMDb ID (expected e.g. tt0133093 or 0133093)", http.StatusBadRequest)
+		return
+	}
+
+	if _, err := s.deps.MetadataStore.SetText(cleanPath, req.Title, req.IMDbID); err != nil {
+		log.Printf("❌ Failed to save metadata for %s: %v", cleanPath, err)
+		http.Error(w, "Failed to save metadata", http.StatusInternalServerError)
+		return
+	}
+
+	s.deps.Scanner.BuildFileList()
+	item, _ := s.deps.Scanner.FileByPath(cleanPath)
+	log.Printf("✏️ Updated metadata for %s (title=%q, imdb=%q)", cleanPath, item.Title, item.IMDbID)
+
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": "ok",
+		"file":   item,
+	})
+}
+
+type filePosterIMDbRequest struct {
+	Path   string `json:"path"`
+	IMDbID string `json:"imdb_id"`
+}
+
+func (s *Server) handleFilePoster(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if s.deps.MetadataStore == nil || s.deps.Scanner == nil {
+		http.Error(w, "Poster editing unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodDelete:
+		relPath := strings.TrimSpace(r.URL.Query().Get("path"))
+		cleanPath, _, ok := s.deps.Scanner.ResolveMediaPath(relPath)
+		if !ok {
+			http.Error(w, "Media file not found", http.StatusNotFound)
+			return
+		}
+		if _, err := s.deps.MetadataStore.ClearPoster(cleanPath); err != nil {
+			log.Printf("❌ Failed to clear custom poster for %s: %v", cleanPath, err)
+			http.Error(w, "Failed to remove custom poster", http.StatusInternalServerError)
+			return
+		}
+		s.deps.Scanner.BuildFileList()
+		item, _ := s.deps.Scanner.FileByPath(cleanPath)
+		log.Printf("🗑️ Removed custom poster for %s", cleanPath)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "ok",
+			"file":   item,
+		})
+		return
+
+	case http.MethodPost:
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "application/json") {
+		if s.deps.TitleResolver == nil {
+			http.Error(w, "IMDb resolver unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var req filePosterIMDbRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
+			http.Error(w, "Bad JSON", http.StatusBadRequest)
+			return
+		}
+		cleanPath, _, ok := s.deps.Scanner.ResolveMediaPath(req.Path)
+		if !ok {
+			http.Error(w, "Media file not found", http.StatusNotFound)
+			return
+		}
+		if media.NormalizeIMDbID(req.IMDbID) == "" {
+			http.Error(w, "Invalid IMDb ID (expected e.g. tt0133093 or 0133093)", http.StatusBadRequest)
+			return
+		}
+
+		imgData, mimeType, info, err := s.deps.TitleResolver.DownloadPoster(r.Context(), req.IMDbID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		if _, err := s.deps.MetadataStore.SavePoster(cleanPath, imgData, mimeType); err != nil {
+			log.Printf("❌ Failed to save IMDb poster for %s: %v", cleanPath, err)
+			http.Error(w, "Failed to save poster", http.StatusInternalServerError)
+			return
+		}
+		s.deps.Scanner.BuildFileList()
+		item, _ := s.deps.Scanner.FileByPath(cleanPath)
+		log.Printf("🖼️ Saved IMDb poster (%s) for %s", info.IMDbID, cleanPath)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "ok",
+			"file":   item,
+			"imdb":   info,
+		})
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxPosterUploadBytes+1024*64)
+
+	var relPath string
+	var imgData []byte
+	var mimeType string
+
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(maxPosterUploadBytes); err != nil {
+			http.Error(w, "Failed to parse image upload (max 15MB)", http.StatusBadRequest)
+			return
+		}
+		relPath = strings.TrimSpace(r.FormValue("path"))
+		if relPath == "" {
+			relPath = strings.TrimSpace(r.URL.Query().Get("path"))
+		}
+		f, hdr, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, "Missing image file", http.StatusBadRequest)
+			return
+		}
+		defer f.Close()
+		imgData, err = io.ReadAll(io.LimitReader(f, maxPosterUploadBytes+1))
+		if err != nil {
+			http.Error(w, "Failed to read image", http.StatusBadRequest)
+			return
+		}
+		if hdr != nil {
+			mimeType = hdr.Header.Get("Content-Type")
+		}
+	} else {
+		relPath = strings.TrimSpace(r.URL.Query().Get("path"))
+		var err error
+		imgData, err = io.ReadAll(io.LimitReader(r.Body, maxPosterUploadBytes+1))
+		if err != nil {
+			http.Error(w, "Failed to read image", http.StatusBadRequest)
+			return
+		}
+		mimeType = ct
+	}
+
+	cleanPath, _, ok := s.deps.Scanner.ResolveMediaPath(relPath)
+	if !ok {
+		http.Error(w, "Media file not found", http.StatusNotFound)
+		return
+	}
+	if len(imgData) == 0 {
+		http.Error(w, "Empty image upload", http.StatusBadRequest)
+		return
+	}
+	if len(imgData) > maxPosterUploadBytes {
+		http.Error(w, "Poster image exceeds 15MB limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	if _, err := s.deps.MetadataStore.SavePoster(cleanPath, imgData, mimeType); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	s.deps.Scanner.BuildFileList()
+	item, _ := s.deps.Scanner.FileByPath(cleanPath)
+	log.Printf("🖼️ Saved custom poster for %s (%d bytes)", cleanPath, len(imgData))
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": "ok",
+		"file":   item,
+	})
+}
+
+func (s *Server) handleCustomPoster(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.deps.MetadataStore == nil || s.deps.Scanner == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	relPath := strings.TrimPrefix(r.URL.Path, "/custom-poster/")
+	cleanPath, _, ok := s.deps.Scanner.ResolveMediaPath(relPath)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	posterPath, mimeType, found := s.deps.MetadataStore.PosterFilePath(cleanPath)
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeFile(w, r, posterPath)
 }
 
 func posterCacheKey(cleanPath string, info os.FileInfo) string {

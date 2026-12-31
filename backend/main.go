@@ -31,6 +31,8 @@ func main() {
 	port := getEnv("PORT", "8282")
 	configPath := getEnv("CONFIG_PATH", "/ds-data/config.json")
 	imdbCachePath := getEnv("IMDB_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "imdb-cache.json"))
+	metadataPath := getEnv("METADATA_PATH", filepath.Join(filepath.Dir(configPath), "metadata.json"))
+	customPosterDir := getEnv("CUSTOM_POSTER_DIR", filepath.Join(filepath.Dir(configPath), "custom-posters"))
 	loudnessCachePath := getEnv("LOUDNESS_CACHE_PATH", filepath.Join(filepath.Dir(configPath), "loudness-cache.json"))
 	audioCacheDir := getEnv("AUDIO_CACHE_DIR", "/ds-data/audio-cache")
 	posterCacheDir := getEnv("POSTER_CACHE_DIR", filepath.Join(filepath.Dir(configPath), "poster-cache"))
@@ -38,8 +40,11 @@ func main() {
 	webosKeyFile := getEnv("WEBOS_KEY_FILE", "/ds-data/.lgtv_key")
 
 	cfgStore := config.NewStore(configPath)
+	titleResolver := media.NewTitleResolver(imdbCachePath)
+	metadataStore := media.NewMetadataStore(metadataPath, customPosterDir)
 	scanner := media.NewScanner(mediaDir, hostIP, port, cfgStore)
-	scanner.SetTitleResolver(media.NewTitleResolver(imdbCachePath))
+	scanner.SetTitleResolver(titleResolver)
+	scanner.SetMetadataStore(metadataStore)
 	transcoder := audio.NewTranscoder(audioCacheDir, scanner.TriggerRebuild)
 	transcoder.SetLoudnessCache(audio.NewLoudnessCache(loudnessCachePath))
 	transcoder.SetWorkersFunc(func() int {
@@ -59,6 +64,8 @@ func main() {
 	srv := server.New(server.Dependencies{
 		ConfigStore:    cfgStore,
 		Scanner:        scanner,
+		MetadataStore:  metadataStore,
+		TitleResolver:  titleResolver,
 		Broadcaster:    broadcaster,
 		Relay:          relayHub,
 		MediaDir:       mediaDir,
