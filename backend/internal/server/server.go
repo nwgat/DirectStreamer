@@ -86,6 +86,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/files/metadata", s.handleFileMetadata)
 	s.mux.HandleFunc("/api/files/poster", s.handleFilePoster)
 	s.mux.HandleFunc("/api/imdb/lookup", s.handleIMDbLookup)
+	s.mux.HandleFunc("/api/imdb/search", s.handleIMDbSearch)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/audio/encode", s.handleAudioEncode)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
@@ -644,6 +645,42 @@ func (s *Server) handleIMDbLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(info)
+}
+
+func (s *Server) handleIMDbSearch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.deps.TitleResolver == nil {
+		http.Error(w, "IMDb resolver unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		http.Error(w, "Missing search query (q)", http.StatusBadRequest)
+		return
+	}
+
+	results, err := s.deps.TitleResolver.Search(r.Context(), query)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	if results == nil {
+		results = []media.IMDbSearchResult{}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"results": results,
+	})
 }
 
 type fileMetadataRequest struct {

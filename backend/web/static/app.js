@@ -351,6 +351,20 @@
         return null;
     }
 
+    function guessSearchQuery(fileName) {
+        const base = stripExtension(fileName || '');
+        let cleaned = base
+            .replace(/\[[^\]]*\]/g, ' ')
+            .replace(/[._]+/g, ' ')
+            .replace(/[()]/g, ' ');
+        cleaned = cleaned.replace(
+            /\b(2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|remux|web-dl|webdl|webrip|hdtv|dv|dovi|hdr|hdr10|hdr10plus|hlg|x264|x265|h264|h265|hevc|av1|truehd|atmos|dts|dtshd|dts-hd|eac3|ac3|flac|aac|ddp|10bit|repack|proper)\b.*/i,
+            ''
+        );
+        cleaned = cleaned.replace(/[-–—\s]+$/g, '').replace(/\s+/g, ' ').trim();
+        return cleaned || base.trim();
+    }
+
     function renderEditFiles(files) {
         const container = document.getElementById('edit-file-list');
         if (!container) return;
@@ -420,17 +434,28 @@
             const posterActions = document.createElement('div');
             posterActions.className = 'edit-poster-actions';
 
-            const imdbPosterBtn = document.createElement('button');
-            imdbPosterBtn.type = 'button';
-            imdbPosterBtn.className = 'btn-secondary';
-            imdbPosterBtn.textContent = 'IMDb';
-            imdbPosterBtn.title = 'Fetch poster from IMDb number';
+            const choosePosterInput = document.createElement('input');
+            choosePosterInput.type = 'file';
+            choosePosterInput.accept = 'image/jpeg,image/png,image/webp,image/gif,image/*';
+            choosePosterInput.hidden = true;
+
+            const choosePosterBtn = document.createElement('button');
+            choosePosterBtn.type = 'button';
+            choosePosterBtn.className = 'btn-secondary';
+            choosePosterBtn.textContent = 'Choose';
+            choosePosterBtn.title = 'Choose a poster image file';
 
             const pastePosterBtn = document.createElement('button');
             pastePosterBtn.type = 'button';
             pastePosterBtn.className = 'btn-secondary';
             pastePosterBtn.textContent = 'Paste';
             pastePosterBtn.title = 'Paste image from clipboard';
+
+            const imdbPosterBtn = document.createElement('button');
+            imdbPosterBtn.type = 'button';
+            imdbPosterBtn.className = 'btn-secondary';
+            imdbPosterBtn.textContent = 'IMDb';
+            imdbPosterBtn.title = 'Fetch poster from IMDb number';
 
             const clearPosterBtn = document.createElement('button');
             clearPosterBtn.type = 'button';
@@ -479,14 +504,14 @@
 
             posterBox.addEventListener('click', () => {
                 setActivePosterTarget(posterTarget);
-                setStatus('Poster selected — press Ctrl+V to paste image (or drop an image).');
+                setStatus('Poster selected — press Ctrl+V to paste image, drop an image, or click Choose.');
             });
 
             posterBox.addEventListener('keydown', e => {
                 if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     setActivePosterTarget(posterTarget);
-                    setStatus('Poster selected — press Ctrl+V to paste image (or drop an image).');
+                    setStatus('Poster selected — press Ctrl+V to paste image, drop an image, or click Choose.');
                 }
             });
 
@@ -509,6 +534,14 @@
                 if (dt && dt.files && dt.files.length > 0) {
                     uploadPosterBlob(dt.files[0]);
                 }
+            });
+
+            choosePosterBtn.addEventListener('click', () => choosePosterInput.click());
+            choosePosterInput.addEventListener('change', () => {
+                if (choosePosterInput.files && choosePosterInput.files.length > 0) {
+                    uploadPosterBlob(choosePosterInput.files[0]);
+                }
+                choosePosterInput.value = '';
             });
 
             pastePosterBtn.addEventListener('click', async () => {
@@ -534,10 +567,12 @@
             });
 
             renderPosterBox(currentFile.poster_url);
-            posterActions.appendChild(imdbPosterBtn);
+            posterActions.appendChild(choosePosterBtn);
             posterActions.appendChild(pastePosterBtn);
+            posterActions.appendChild(imdbPosterBtn);
             posterActions.appendChild(clearPosterBtn);
             posterCol.appendChild(posterBox);
+            posterCol.appendChild(choosePosterInput);
             posterCol.appendChild(posterActions);
 
             const fieldsCol = document.createElement('div');
@@ -580,10 +615,45 @@
             fetchNameBtn.type = 'button';
             fetchNameBtn.className = 'btn-browser';
             fetchNameBtn.textContent = 'Get Name';
+            fetchNameBtn.title = 'Fetch name and poster from IMDb ID';
+            const searchIMDbBtn = document.createElement('button');
+            searchIMDbBtn.type = 'button';
+            searchIMDbBtn.className = 'btn-secondary';
+            searchIMDbBtn.textContent = 'Search IMDb';
+            searchIMDbBtn.title = 'Search IMDb by title';
             imdbRow.appendChild(imdbLabel);
             imdbRow.appendChild(imdbInput);
             imdbRow.appendChild(fetchNameBtn);
+            imdbRow.appendChild(searchIMDbBtn);
             fieldsCol.appendChild(imdbRow);
+
+            const searchPanel = document.createElement('div');
+            searchPanel.className = 'imdb-search-panel';
+            searchPanel.style.display = 'none';
+
+            const searchBar = document.createElement('div');
+            searchBar.className = 'imdb-search-bar';
+            const searchQueryInput = document.createElement('input');
+            searchQueryInput.type = 'search';
+            searchQueryInput.placeholder = 'Search IMDb title…';
+            const runSearchBtn = document.createElement('button');
+            runSearchBtn.type = 'button';
+            runSearchBtn.className = 'btn-browser';
+            runSearchBtn.textContent = 'Search';
+            const closeSearchBtn = document.createElement('button');
+            closeSearchBtn.type = 'button';
+            closeSearchBtn.className = 'btn-secondary';
+            closeSearchBtn.textContent = 'Close';
+            searchBar.appendChild(searchQueryInput);
+            searchBar.appendChild(runSearchBtn);
+            searchBar.appendChild(closeSearchBtn);
+
+            const searchResultsBox = document.createElement('div');
+            searchResultsBox.className = 'imdb-search-results';
+
+            searchPanel.appendChild(searchBar);
+            searchPanel.appendChild(searchResultsBox);
+            fieldsCol.appendChild(searchPanel);
 
             const footerRow = document.createElement('div');
             footerRow.className = 'edit-row-footer';
@@ -604,8 +674,33 @@
 
             titleInput.addEventListener('focus', clearActivePosterTarget);
             imdbInput.addEventListener('focus', clearActivePosterTarget);
+            searchQueryInput.addEventListener('focus', clearActivePosterTarget);
             titleInput.addEventListener('input', markDirty);
             imdbInput.addEventListener('input', markDirty);
+
+            async function downloadIMDbPoster(imdbId) {
+                const res = await fetch('/api/files/poster', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: relPath, imdb_id: imdbId })
+                });
+                if (!res.ok) {
+                    const msg = (await res.text()).trim();
+                    throw new Error(msg || ('HTTP ' + res.status));
+                }
+                const data = await res.json();
+                if (data.imdb && data.imdb.imdb_id) {
+                    imdbInput.value = data.imdb.imdb_id;
+                }
+                if (data.file) {
+                    currentFile = data.file;
+                    updateCachedFile(data.file);
+                    renderPosterBox(data.file.poster_url);
+                    clearPosterBtn.style.display = data.file.custom_poster ? '' : 'none';
+                }
+                markDirty();
+                return data;
+            }
 
             async function fetchIMDbName() {
                 const rawId = imdbInput.value.trim();
@@ -615,6 +710,7 @@
                     return;
                 }
                 fetchNameBtn.disabled = true;
+                imdbPosterBtn.disabled = true;
                 setStatus('Looking up IMDb…');
                 try {
                     const res = await fetch('/api/imdb/lookup?id=' + encodeURIComponent(rawId));
@@ -626,19 +722,29 @@
                     if (info.imdb_id) {
                         imdbInput.value = info.imdb_id;
                     }
-                    if (info.title) {
-                        titleInput.value = info.title;
-                        markDirty();
-                        const yearPart = info.year ? (' (' + info.year + ')') : '';
-                        const posterHint = info.poster_url ? ' · Poster available' : '';
-                        setStatus('Found: ' + info.title + yearPart + posterHint + ' — click Save', 'ok');
-                    } else {
+                    if (!info.title) {
                         setStatus('No title found for ' + (info.imdb_id || rawId), 'err');
+                        return;
+                    }
+                    titleInput.value = info.title;
+                    markDirty();
+                    const yearPart = info.year ? (' (' + info.year + ')') : '';
+                    if (info.poster_url) {
+                        setStatus('Found: ' + info.title + yearPart + ' · Downloading poster…');
+                        try {
+                            await downloadIMDbPoster(info.imdb_id || rawId);
+                            setStatus('Found: ' + info.title + yearPart + ' + poster saved — click Save', 'ok');
+                        } catch (posterErr) {
+                            setStatus('Found: ' + info.title + yearPart + ' (poster failed: ' + posterErr.message + ') — click Save', 'ok');
+                        }
+                    } else {
+                        setStatus('Found: ' + info.title + yearPart + ' — click Save', 'ok');
                     }
                 } catch (err) {
                     setStatus('IMDb lookup failed: ' + err.message, 'err');
                 } finally {
                     fetchNameBtn.disabled = false;
+                    imdbPosterBtn.disabled = false;
                 }
             }
 
@@ -652,31 +758,120 @@
                 imdbPosterBtn.disabled = true;
                 setStatus('Downloading poster from IMDb…');
                 try {
-                    const res = await fetch('/api/files/poster', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ path: relPath, imdb_id: rawId })
-                    });
-                    if (!res.ok) {
-                        const msg = (await res.text()).trim();
-                        throw new Error(msg || ('HTTP ' + res.status));
-                    }
-                    const data = await res.json();
-                    if (data.imdb && data.imdb.imdb_id) {
-                        imdbInput.value = data.imdb.imdb_id;
-                    }
-                    if (data.file) {
-                        currentFile = data.file;
-                        updateCachedFile(data.file);
-                        renderPosterBox(data.file.poster_url);
-                        clearPosterBtn.style.display = data.file.custom_poster ? '' : 'none';
-                    }
-                    markDirty();
+                    await downloadIMDbPoster(rawId);
                     setStatus('IMDb poster saved ✓', 'ok');
                 } catch (err) {
                     setStatus('IMDb poster failed: ' + err.message, 'err');
                 } finally {
                     imdbPosterBtn.disabled = false;
+                }
+            }
+
+            async function applySearchResult(entry) {
+                imdbInput.value = entry.imdb_id || '';
+                titleInput.value = entry.title || '';
+                searchPanel.style.display = 'none';
+                markDirty();
+                const yearPart = entry.year ? (' (' + entry.year + ')') : '';
+                if (entry.poster_url && entry.imdb_id) {
+                    imdbPosterBtn.disabled = true;
+                    setStatus('Selected: ' + entry.title + yearPart + ' · Downloading poster…');
+                    try {
+                        await downloadIMDbPoster(entry.imdb_id);
+                        setStatus('Selected: ' + entry.title + yearPart + ' + poster saved — click Save', 'ok');
+                    } catch (err) {
+                        setStatus('Selected: ' + entry.title + yearPart + ' (poster failed: ' + err.message + ') — click Save', 'ok');
+                    } finally {
+                        imdbPosterBtn.disabled = false;
+                    }
+                } else {
+                    setStatus('Selected: ' + entry.title + yearPart + ' — click Save', 'ok');
+                }
+            }
+
+            async function runIMDbSearch() {
+                const q = searchQueryInput.value.trim();
+                if (!q) {
+                    searchQueryInput.focus();
+                    return;
+                }
+                runSearchBtn.disabled = true;
+                searchResultsBox.textContent = '';
+                const loadingEl = document.createElement('div');
+                loadingEl.className = 'imdb-search-empty';
+                loadingEl.textContent = 'Searching IMDb…';
+                searchResultsBox.appendChild(loadingEl);
+
+                try {
+                    const res = await fetch('/api/imdb/search?q=' + encodeURIComponent(q));
+                    if (!res.ok) {
+                        const msg = (await res.text()).trim();
+                        throw new Error(msg || ('HTTP ' + res.status));
+                    }
+                    const data = await res.json();
+                    const results = Array.isArray(data.results) ? data.results : [];
+                    searchResultsBox.textContent = '';
+                    if (results.length === 0) {
+                        const emptyEl = document.createElement('div');
+                        emptyEl.className = 'imdb-search-empty';
+                        emptyEl.textContent = 'No IMDb matches found. Try shortening the query.';
+                        searchResultsBox.appendChild(emptyEl);
+                        return;
+                    }
+                    results.forEach(entry => {
+                        const rowBtn = document.createElement('button');
+                        rowBtn.type = 'button';
+                        rowBtn.className = 'imdb-search-item';
+
+                        if (entry.poster_url) {
+                            const thumb = document.createElement('img');
+                            thumb.className = 'imdb-search-thumb';
+                            thumb.src = entry.poster_url;
+                            thumb.alt = '';
+                            thumb.loading = 'lazy';
+                            thumb.referrerPolicy = 'no-referrer';
+                            thumb.addEventListener('error', () => {
+                                const ph = document.createElement('div');
+                                ph.className = 'imdb-search-thumb';
+                                ph.textContent = 'No img';
+                                thumb.replaceWith(ph);
+                            });
+                            rowBtn.appendChild(thumb);
+                        } else {
+                            const ph = document.createElement('div');
+                            ph.className = 'imdb-search-thumb';
+                            ph.textContent = 'No img';
+                            rowBtn.appendChild(ph);
+                        }
+
+                        const infoDiv = document.createElement('div');
+                        infoDiv.className = 'imdb-search-info';
+
+                        const titleDiv = document.createElement('div');
+                        titleDiv.className = 'imdb-search-title';
+                        titleDiv.textContent = entry.title + (entry.year ? (' (' + entry.year + ')') : '');
+                        infoDiv.appendChild(titleDiv);
+
+                        const metaParts = [entry.imdb_id];
+                        if (entry.type) metaParts.push(entry.type);
+                        if (entry.cast) metaParts.push(entry.cast);
+                        const subDiv = document.createElement('div');
+                        subDiv.className = 'imdb-search-sub';
+                        subDiv.textContent = metaParts.join(' · ');
+                        infoDiv.appendChild(subDiv);
+
+                        rowBtn.appendChild(infoDiv);
+                        rowBtn.addEventListener('click', () => applySearchResult(entry));
+                        searchResultsBox.appendChild(rowBtn);
+                    });
+                } catch (err) {
+                    searchResultsBox.textContent = '';
+                    const errEl = document.createElement('div');
+                    errEl.className = 'imdb-search-empty';
+                    errEl.textContent = 'Search failed: ' + err.message;
+                    searchResultsBox.appendChild(errEl);
+                } finally {
+                    runSearchBtn.disabled = false;
                 }
             }
 
@@ -740,6 +935,31 @@
             }
 
             fetchNameBtn.addEventListener('click', fetchIMDbName);
+            searchIMDbBtn.addEventListener('click', () => {
+                const isOpen = searchPanel.style.display !== 'none';
+                if (isOpen) {
+                    searchPanel.style.display = 'none';
+                    return;
+                }
+                searchPanel.style.display = 'flex';
+                if (!searchQueryInput.value.trim()) {
+                    searchQueryInput.value = titleInput.value.trim() || guessSearchQuery(currentFile.name);
+                }
+                searchQueryInput.focus();
+                runIMDbSearch();
+            });
+            runSearchBtn.addEventListener('click', runIMDbSearch);
+            closeSearchBtn.addEventListener('click', () => {
+                searchPanel.style.display = 'none';
+            });
+            searchQueryInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    runIMDbSearch();
+                } else if (e.key === 'Escape') {
+                    searchPanel.style.display = 'none';
+                }
+            });
             imdbPosterBtn.addEventListener('click', fetchIMDbPoster);
             clearPosterBtn.addEventListener('click', removeCustomPoster);
             saveBtn.addEventListener('click', saveMetadata);

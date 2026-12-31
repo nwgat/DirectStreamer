@@ -283,6 +283,8 @@ func TestEditMetadataAndPosterEndpoints(t *testing.T) {
 		switch r.URL.Path {
 		case "/suggestion/t/tt0133093.json":
 			_, _ = w.Write([]byte(`{"d":[{"id":"tt0133093","l":"The Matrix","y":1999,"i":{"imageUrl":"` + imdbSrv.URL + `/matrix.png"}}]}`))
+		case "/suggestion/m/matrix.json":
+			_, _ = w.Write([]byte(`{"d":[{"id":"tt0133093","l":"The Matrix","y":1999,"q":"feature","s":"Keanu Reeves","i":{"imageUrl":"` + imdbSrv.URL + `/matrix.png"}}]}`))
 		case "/matrix.png":
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(pngBytes)
@@ -340,6 +342,23 @@ func TestEditMetadataAndPosterEndpoints(t *testing.T) {
 	}
 	if imdbInfo.IMDbID != "tt0133093" || imdbInfo.Title != "The Matrix" || imdbInfo.PosterURL == "" {
 		t.Fatalf("unexpected IMDb lookup response: %+v", imdbInfo)
+	}
+
+	// 2b. IMDb search endpoint returns matching titles with posters.
+	req = httptest.NewRequest(http.MethodGet, "/api/imdb/search?q=matrix", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/imdb/search, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var searchResp struct {
+		Results []media.IMDbSearchResult `json:"results"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&searchResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(searchResp.Results) != 1 || searchResp.Results[0].IMDbID != "tt0133093" {
+		t.Fatalf("unexpected IMDb search response: %+v", searchResp.Results)
 	}
 
 	// 3. Save metadata override (name + IMDb ID).

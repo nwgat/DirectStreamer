@@ -39,6 +39,16 @@ type IMDbInfo struct {
 	PosterURL string `json:"poster_url,omitempty"`
 }
 
+// IMDbSearchResult represents a single title match from an IMDb search query.
+type IMDbSearchResult struct {
+	IMDbID    string `json:"imdb_id"`
+	Title     string `json:"title"`
+	Year      int    `json:"year,omitempty"`
+	Type      string `json:"type,omitempty"`
+	Cast      string `json:"cast,omitempty"`
+	PosterURL string `json:"poster_url,omitempty"`
+}
+
 // NormalizeIMDbID normalizes an IMDb identifier from "tt0133093", "0133093",
 // or an IMDb URL into lowercase "tt<digits>". Returns "" if invalid.
 func NormalizeIMDbID(raw string) string {
@@ -233,6 +243,98 @@ func (r *TitleResolver) DownloadPoster(ctx context.Context, rawIMDbID string) ([
 		return nil, "", info, errors.New("IMDb poster is not a supported image format")
 	}
 	return data, mimeType, info, nil
+}
+
+// Search queries IMDb for titles matching query and returns movie/series matches with posters.
+func (r *TitleResolver) Search(ctx context.Context, query string) ([]IMDbSearchResult, error) {
+	cleaned := strings.TrimSpace(strings.ReplaceAll(query, "/", " "))
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	if cleaned == "" {
+		return nil, errors.New("search query is empty")
+	}
+
+	if id := NormalizeIMDbID(cleaned); id != "" {
+		cleaned = id
+	}
+
+	lower := strings.ToLower(cleaned)
+	bucket := "_"
+	for i := 0; i < len(lower); i++ {
+		c := lower[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			bucket = string(c)
+			break
+		}
+	}
+
+	endpoint := fmt.Sprintf("%s/suggestion/%s/%s.json", strings.TrimRight(r.imdbBaseURL, "/"), bucket, url.PathEscape(lower))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("User-Agent", titleLookupUserAgent)
+
+	resp, err := r.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("IMDb search failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("IMDb search returned HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		D []struct {
+			ID string `json:"id"`
+			L  string `json:"l"`
+			Y  int    `json:"y"`
+			Q  string `json:"q"`
+			S  string `json:"s"`
+			I  *struct {
+				ImageURL string `json:"imageUrl"`
+			} `json:"i"`
+		} `json:"d"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("invalid IMDb search response: %w", err)
+	}
+
+	results := make([]IMDbSearchResult, 0, len(payload.D))
+	for _, entry := range payload.D {
+		id := strings.ToLower(strings.TrimSpace(entry.ID))
+		title := strings.TrimSpace(entry.L)
+		if !validIMDbIDPattern.MatchString(id) || title == "" {
+			continue
+		}
+		res := IMDbSearchResult{
+			IMDbID: id,
+			Title:  title,
+			Year:   entry.Y,
+			Type:   strings.TrimSpace(entry.Q),
+			Cast:   strings.TrimSpace(entry.S),
+		}
+		if entry.I != nil {
+			res.PosterURL = strings.TrimSpace(entry.I.ImageURL)
+		}
+		results = append(results, res)
+
+		// Pre-warm in-memory infoCache so selecting a result downloads its poster without an extra lookup.
+		r.mu.Lock()
+		if _, exists := r.infoCache[id]; !exists {
+			r.infoCache[id] = IMDbInfo{
+				IMDbID:    id,
+				Title:     res.Title,
+				Year:      res.Year,
+				PosterURL: res.PosterURL,
+			}
+		}
+		r.mu.Unlock()
+	}
+
+	return results, nil
 }
 
 func (r *TitleResolver) recordResolved(id string, info IMDbInfo) {
