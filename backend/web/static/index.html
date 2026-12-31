@@ -19,6 +19,11 @@
     <section id="file-list-section" class="content-section">
         <div class="search-bar">
             <input type="search" id="file-search" placeholder="Filter media files..." autocomplete="off">
+            <select id="file-sort" class="sort-select" aria-label="Sort movies">
+                <option value="recent">Sort: Recent</option>
+                <option value="release">Sort: Release Date</option>
+                <option value="alpha">Sort: A–Z</option>
+            </select>
             <button id="btn-view-mode" class="btn-view-mode" type="button" title="Toggle between List and Horizontal 1-Poster High view">Poster Mode</button>
         </div>
         <div id="file-list">Loading files...</div>
@@ -193,6 +198,14 @@
                 <select id="cfg-view-mode">
                     <option value="list">List</option>
                     <option value="poster">Horizontal 1-Poster High</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="cfg-sort-mode">Default Sort Mode (TV &amp; WebUI)</label>
+                <select id="cfg-sort-mode">
+                    <option value="recent">Recently Added</option>
+                    <option value="release">Release Date (Newest First)</option>
+                    <option value="alpha">Alphabetical (A–Z)</option>
                 </select>
             </div>
             <div class="form-group">

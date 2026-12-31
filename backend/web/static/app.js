@@ -9,6 +9,61 @@
         btn.textContent = currentViewMode === 'poster' ? '☰ List Mode' : '🖼 Poster Mode';
     }
 
+    function normalizeSortMode(mode) {
+        const m = String(mode || '').toLowerCase();
+        if (m === 'release' || m === 'alpha') return m;
+        return 'recent';
+    }
+
+    let currentSortMode = normalizeSortMode(localStorage.getItem('ds_sort_mode'));
+
+    function updateSortModeControl() {
+        const sel = document.getElementById('file-sort');
+        if (sel) sel.value = currentSortMode;
+    }
+
+    function setSortMode(mode, persistLocal) {
+        currentSortMode = normalizeSortMode(mode);
+        if (persistLocal) {
+            localStorage.setItem('ds_sort_mode', currentSortMode);
+        }
+        updateSortModeControl();
+        applySearchFilter();
+    }
+
+    function fileSortKey(file) {
+        if (file && file.title) return String(file.title).toLowerCase();
+        return stripExtension((file && file.name) || '').toLowerCase();
+    }
+
+    function sortFiles(files, mode) {
+        const list = Array.isArray(files) ? files.slice() : [];
+        const target = normalizeSortMode(mode);
+        list.sort((a, b) => {
+            if (target === 'alpha') {
+                const cmp = fileSortKey(a).localeCompare(fileSortKey(b));
+                if (cmp !== 0) return cmp;
+                return (b.mod_time || 0) - (a.mod_time || 0);
+            }
+            if (target === 'release') {
+                const ya = Number(a.year) || 0;
+                const yb = Number(b.year) || 0;
+                if (ya !== yb) {
+                    if (ya === 0) return 1;
+                    if (yb === 0) return -1;
+                    return yb - ya;
+                }
+                const cmp = fileSortKey(a).localeCompare(fileSortKey(b));
+                if (cmp !== 0) return cmp;
+                return (b.mod_time || 0) - (a.mod_time || 0);
+            }
+            const mtDiff = (b.mod_time || 0) - (a.mod_time || 0);
+            if (mtDiff !== 0) return mtDiff;
+            return fileSortKey(a).localeCompare(fileSortKey(b));
+        });
+        return list;
+    }
+
     function setViewMode(mode, persistLocal) {
         currentViewMode = mode === 'poster' ? 'poster' : 'list';
         if (persistLocal) {
@@ -194,9 +249,10 @@
                 title.textContent = label;
                 meta.appendChild(title);
 
-                if (file.subtitle_url || file.audio_url || typeof file.audio_lufs === 'number') {
+                if (file.year || file.subtitle_url || file.audio_url || typeof file.audio_lufs === 'number') {
                     const tags = document.createElement('div');
                     tags.className = 'poster-tags';
+                    if (file.year && !label.includes(String(file.year))) tags.appendChild(createTag(String(file.year), false));
                     if (file.subtitle_url) tags.appendChild(createTag('CC', true));
                     if (file.audio_url) tags.appendChild(createTag('External Audio', true));
                     if (typeof file.audio_lufs === 'number') tags.appendChild(createTag(file.audio_lufs.toFixed(1) + ' LUFS', true));
@@ -232,6 +288,9 @@
                 nameRow.className = 'file-name';
                 nameRow.title = file.name;
                 nameRow.appendChild(document.createTextNode(label + ' '));
+                if (file.year && !label.includes(String(file.year))) {
+                    nameRow.appendChild(createTag(String(file.year), false));
+                }
                 if (file.hdr_type) {
                     nameRow.appendChild(createTag(file.hdr_type, false));
                 }
@@ -274,17 +333,14 @@
 
     function applySearchFilter() {
         const query = (document.getElementById('file-search').value || '').trim().toLowerCase();
-        if (!query) {
-            renderFiles(allFiles);
-            return;
-        }
-        const filtered = allFiles.filter(file =>
+        const filtered = !query ? allFiles : allFiles.filter(file =>
             (file.title || '').toLowerCase().includes(query) ||
             (file.imdb_id || '').toLowerCase().includes(query) ||
             (file.name || '').toLowerCase().includes(query) ||
-            (file.hdr_type || '').toLowerCase().includes(query)
+            (file.hdr_type || '').toLowerCase().includes(query) ||
+            (file.year ? String(file.year).includes(query) : false)
         );
-        renderFiles(filtered);
+        renderFiles(sortFiles(filtered, currentSortMode));
     }
 
     let activePosterTarget = null;
@@ -1083,6 +1139,7 @@
             document.getElementById('cfg-enc-audio-workers').value = data.enc_audio_workers || 'auto';
             document.getElementById('cfg-audio-preset').value = detectAudioPreset();
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
+            document.getElementById('cfg-sort-mode').value = normalizeSortMode(data.sort_mode);
             document.getElementById('cfg-mkv-poster').value = data.mkv_poster || 'no';
         } catch (e) {
             alert('Failed to load settings.');
@@ -1116,6 +1173,7 @@
             tv_norm_limiter: document.getElementById('cfg-tv-norm-limiter').value,
             enc_audio_workers: document.getElementById('cfg-enc-audio-workers').value.trim() || 'auto',
             view_mode: document.getElementById('cfg-view-mode').value,
+            sort_mode: normalizeSortMode(document.getElementById('cfg-sort-mode').value),
             mkv_poster: document.getElementById('cfg-mkv-poster').value
         };
 
@@ -1128,6 +1186,7 @@
             if (!res.ok) throw new Error('HTTP ' + res.status);
             currentEncAudio = payload.enc_audio;
             setViewMode(payload.view_mode, true);
+            setSortMode(payload.sort_mode, true);
             applySearchFilter();
             alert('Settings saved successfully! ADB Manager is restarting automatically.');
         } catch (err) {
@@ -1364,6 +1423,12 @@
     document.getElementById('btn-view-mode').addEventListener('click', () => {
         setViewMode(currentViewMode === 'poster' ? 'list' : 'poster', true);
     });
+    const fileSortEl = document.getElementById('file-sort');
+    if (fileSortEl) {
+        fileSortEl.addEventListener('change', e => {
+            setSortMode(e.target.value, true);
+        });
+    }
     document.getElementById('file-list').addEventListener('wheel', e => {
         const list = document.getElementById('file-list');
         if (currentViewMode === 'poster' && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -1404,15 +1469,26 @@
 
     async function initViewMode() {
         updateViewModeButton();
+        updateSortModeControl();
         const hasLocalViewMode = Boolean(localStorage.getItem('ds_view_mode'));
+        const hasLocalSortMode = Boolean(localStorage.getItem('ds_sort_mode'));
         try {
             const res = await fetch('/api/config');
             if (!res.ok) return;
             const data = await res.json();
             currentEncAudio = data.enc_audio || 'no';
+            let changed = false;
             if (!hasLocalViewMode && (data.view_mode === 'poster' || data.view_mode === 'list')) {
-                setViewMode(data.view_mode, false);
-            } else if (allFiles.length > 0) {
+                currentViewMode = data.view_mode;
+                updateViewModeButton();
+                changed = true;
+            }
+            if (!hasLocalSortMode && data.sort_mode) {
+                currentSortMode = normalizeSortMode(data.sort_mode);
+                updateSortModeControl();
+                changed = true;
+            }
+            if (changed || allFiles.length > 0) {
                 applySearchFilter();
             }
         } catch (e) {

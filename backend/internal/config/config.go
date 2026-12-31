@@ -35,6 +35,7 @@ type AppConfig struct {
 	TvNormTarget     string `json:"tv_norm_target"`
 	TvNormLimiter    string `json:"tv_norm_limiter"`
 	ViewMode         string `json:"view_mode"`
+	SortMode         string `json:"sort_mode"`
 	MkvPoster        string `json:"mkv_poster"`
 }
 
@@ -63,6 +64,7 @@ func Default() AppConfig {
 		TvNormTarget:     "-14",
 		TvNormLimiter:    "yes",
 		ViewMode:         "list",
+		SortMode:         "recent",
 		MkvPoster:        "no",
 	}
 }

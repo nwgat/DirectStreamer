@@ -14,6 +14,7 @@ object AppConfig {
     @Volatile var tvNormTargetLufs: Float = -14f
     @Volatile var tvNormLimiter: Boolean = true
     @Volatile var viewMode: String = "list"
+    @Volatile var sortMode: String = "recent"
     @Volatile var onConfigChanged: (() -> Unit)? = null
 
     fun updateFromJson(json: JSONObject) {
@@ -33,6 +34,9 @@ object AppConfig {
         val mode = json.optString("view_mode", "").lowercase()
         if (mode == "list" || mode == "poster") {
             viewMode = mode
+        }
+        if (json.has("sort_mode")) {
+            sortMode = normalizeSortMode(json.optString("sort_mode", "recent"))
         }
         onConfigChanged?.invoke()
     }
@@ -60,7 +64,18 @@ object AppConfig {
         uri.getQueryParameter("view_mode")?.lowercase()?.let {
             if (it == "list" || it == "poster") viewMode = it
         }
+        uri.getQueryParameter("sort_mode")?.let {
+            sortMode = normalizeSortMode(it)
+        }
         onConfigChanged?.invoke()
+    }
+
+    fun normalizeSortMode(raw: String): String {
+        return when (raw.trim().lowercase()) {
+            "release", "year", "date" -> "release"
+            "alpha", "alphabetical", "name", "title" -> "alpha"
+            else -> "recent"
+        }
     }
 
     private fun normalizeNormMode(raw: String): String {

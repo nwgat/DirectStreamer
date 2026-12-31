@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_FILES_CACHE = "files_cache"
         private const val KEY_BACKEND_URL = "backend_url"
         private const val KEY_VIEW_MODE = "view_mode"
+        private const val KEY_SORT_MODE = "sort_mode"
         private const val KEY_FILES_CACHE_PREFIX = "files_"
         private const val COLOR_DV_OK = "#2ECC71"
         private const val COLOR_DV_WARN = "#F59E0B"
@@ -48,10 +49,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlInput: EditText
     private lateinit var updateButton: Button
     private lateinit var viewModeButton: Button
+    private lateinit var sortModeButton: Button
     private lateinit var dvStatusIcon: ImageView
     private lateinit var dvStatusText: TextView
     private lateinit var dvRecommendationText: TextView
     private var isUpdating = false
+    private var currentFiles: List<FileItem> = emptyList()
 
     private val backendClient = BackendClient()
     private val apkUpdater by lazy { ApkUpdater(applicationContext) }
@@ -70,13 +73,17 @@ class MainActivity : AppCompatActivity() {
         dvStatusText = findViewById(R.id.dv_status_text)
         dvRecommendationText = findViewById(R.id.dv_recommendation_text)
         viewModeButton = findViewById(R.id.btn_toggle_view_mode)
+        sortModeButton = findViewById(R.id.btn_toggle_sort_mode)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedMode = prefs.getString(KEY_VIEW_MODE, AppConfig.viewMode) ?: "list"
         AppConfig.viewMode = if (savedMode == "poster") "poster" else "list"
+        val savedSort = prefs.getString(KEY_SORT_MODE, AppConfig.sortMode) ?: "recent"
+        AppConfig.sortMode = AppConfig.normalizeSortMode(savedSort)
 
         recyclerView.adapter = adapter
         applyViewMode(AppConfig.viewMode, persistLocal = false)
+        applySortMode(AppConfig.sortMode, persistLocal = false)
 
         val currentUrl = prefs.getString(KEY_BACKEND_URL, BuildConfig.BACKEND_URL) ?: BuildConfig.BACKEND_URL
         urlInput.setText(currentUrl)
@@ -102,9 +109,22 @@ class MainActivity : AppCompatActivity() {
             recyclerView.requestFocus()
         }
 
+        sortModeButton.setOnClickListener {
+            val nextSort = when (AppConfig.sortMode) {
+                "recent" -> "release"
+                "release" -> "alpha"
+                else -> "recent"
+            }
+            AppConfig.sortMode = nextSort
+            applySortMode(nextSort, persistLocal = true)
+            headerLayout.visibility = View.GONE
+            recyclerView.requestFocus()
+        }
+
         AppConfig.onConfigChanged = {
             runOnUiThread {
                 applyViewMode(AppConfig.viewMode, persistLocal = true)
+                applySortMode(AppConfig.sortMode, persistLocal = true)
             }
         }
 
@@ -121,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshDolbyVisionStatus()
         applyViewMode(AppConfig.viewMode, persistLocal = false)
+        applySortMode(AppConfig.sortMode, persistLocal = false)
         val baseUrl = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_BACKEND_URL, BuildConfig.BACKEND_URL) ?: BuildConfig.BACKEND_URL
         lifecycleScope.launch(Dispatchers.IO) {
@@ -155,6 +176,50 @@ class MainActivity : AppCompatActivity() {
             recyclerView.recycledViewPool.clear()
         }
         adapter.viewMode = target
+    }
+
+    private fun applySortMode(mode: String, persistLocal: Boolean) {
+        val normalized = AppConfig.normalizeSortMode(mode)
+        AppConfig.sortMode = normalized
+
+        if (persistLocal) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SORT_MODE, normalized)
+                .apply()
+        }
+
+        sortModeButton.text = when (normalized) {
+            "release" -> "Sort: Release"
+            "alpha" -> "Sort: A-Z"
+            else -> "Sort: Recent"
+        }
+
+        if (currentFiles.isNotEmpty()) {
+            adapter.submitList(sortFiles(currentFiles, normalized))
+        }
+    }
+
+    private fun sortKey(item: FileItem): String =
+        (item.title ?: item.name.substringBeforeLast('.', item.name)).lowercase()
+
+    private fun sortFiles(files: List<FileItem>, mode: String): List<FileItem> {
+        return when (AppConfig.normalizeSortMode(mode)) {
+            "alpha" -> files.sortedWith(
+                compareBy<FileItem> { sortKey(it) }
+                    .thenByDescending { it.modTime }
+            )
+            "release" -> files.sortedWith(
+                compareBy<FileItem> { if (it.year > 0) 0 else 1 }
+                    .thenByDescending { it.year }
+                    .thenBy { sortKey(it) }
+                    .thenByDescending { it.modTime }
+            )
+            else -> files.sortedWith(
+                compareByDescending<FileItem> { it.modTime }
+                    .thenBy { sortKey(it) }
+            )
+        }
     }
 
     private fun startApkUpdate(baseUrl: String) {
@@ -311,7 +376,8 @@ class MainActivity : AppCompatActivity() {
             val cached = loadCachedFiles(baseUrl) ?: return@launch
             withContext(Dispatchers.Main) {
                 if (!freshLoaded.get()) {
-                    adapter.submitList(cached)
+                    currentFiles = cached
+                    adapter.submitList(sortFiles(cached, AppConfig.sortMode))
                 }
             }
         }
@@ -329,7 +395,8 @@ class MainActivity : AppCompatActivity() {
             saveCachedFiles(baseUrl, rawJson)
             freshLoaded.set(true)
             withContext(Dispatchers.Main) {
-                adapter.submitList(files)
+                currentFiles = files
+                adapter.submitList(sortFiles(files, AppConfig.sortMode))
             }
         }
     }

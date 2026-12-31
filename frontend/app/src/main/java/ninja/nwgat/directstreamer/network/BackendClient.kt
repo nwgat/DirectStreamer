@@ -115,6 +115,9 @@ class BackendClient(
                 obj.optDouble("audio_peak", Double.NaN).takeIf { !it.isNaN() }?.toFloat()
             } else null
 
+            val year = obj.optInt("year", 0)
+            val modTime = obj.optLong("mod_time", 0L)
+
             files.add(
                 FileItem(
                     name = obj.getString("name"),
@@ -127,7 +130,9 @@ class BackendClient(
                     audioUrl = audioUrl,
                     audioLufs = audioLufs,
                     audioPeak = audioPeak,
-                    posterUrl = posterUrl
+                    posterUrl = posterUrl,
+                    year = year,
+                    modTime = modTime
                 )
             )
         }
