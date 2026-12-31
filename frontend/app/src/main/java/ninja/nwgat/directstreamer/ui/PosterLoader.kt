@@ -1,5 +1,6 @@
 package ninja.nwgat.directstreamer.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -11,8 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 object PosterLoader {
@@ -20,12 +23,32 @@ object PosterLoader {
     private const val MAX_DECODE_WIDTH = 600
     private const val MAX_DECODE_HEIGHT = 900
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Server-side thumbnail width (backend downscales via ?w=); matches decode cap.
+    private const val THUMB_WIDTH = MAX_DECODE_WIDTH
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    // Bounded parallelism so posters for visible rows arrive quickly instead of
+    // the whole list competing for bandwidth at once.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(4))
+
+    @Volatile private var diskCache: Cache? = null
+
+    /** Enables a persistent HTTP cache for poster thumbnails; call once from Application/Activity. */
+    fun init(context: Context) {
+        if (diskCache != null) return
+        diskCache = Cache(File(context.cacheDir, "posters"), 30L * 1024 * 1024)
+    }
+
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .apply { diskCache?.let { cache(it) } }
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun thumbUrl(url: String): String =
+        url + (if (url.contains('?')) "&" else "?") + "w=" + THUMB_WIDTH
 
     private val cache: LruCache<String, Bitmap> = run {
         val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
@@ -77,7 +100,7 @@ object PosterLoader {
 
     private fun fetchAndDecode(url: String): Bitmap? {
         return try {
-            val req = Request.Builder().url(url).build()
+            val req = Request.Builder().url(thumbUrl(url)).build()
             httpClient.newCall(req).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val bytes = response.body?.bytes() ?: return null

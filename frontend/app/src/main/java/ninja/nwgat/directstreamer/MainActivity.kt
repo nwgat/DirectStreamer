@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ninja.nwgat.directstreamer.ui.PosterLoader.init(applicationContext)
         setContentView(R.layout.activity_main)
 
         TvWebServer.start(applicationContext)
