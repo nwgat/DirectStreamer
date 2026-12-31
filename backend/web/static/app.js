@@ -1,6 +1,11 @@
 (() => {
     let logEventSource = null;
     let allFiles = [];
+    // Request a server-downscaled poster (backend ?w= thumbnails).
+    function thumbUrl(url, width) {
+        return url + (url.includes('?') ? '&' : '?') + 'w=' + width;
+    }
+
     let currentViewMode = localStorage.getItem('ds_view_mode') === 'poster' ? 'poster' : 'list';
 
     function updateViewModeButton() {
@@ -215,7 +220,7 @@
 
                 if (file.poster_url) {
                     const img = document.createElement('img');
-                    img.src = file.poster_url;
+                    img.src = thumbUrl(file.poster_url, 400);
                     img.alt = label;
                     img.loading = 'lazy';
                     img.addEventListener('error', () => {
@@ -274,7 +279,7 @@
                 if (file.poster_url) {
                     const thumb = document.createElement('img');
                     thumb.className = 'file-thumb';
-                    thumb.src = file.poster_url;
+                    thumb.src = thumbUrl(file.poster_url, 120);
                     thumb.alt = '';
                     thumb.loading = 'lazy';
                     thumb.addEventListener('error', () => thumb.remove());
