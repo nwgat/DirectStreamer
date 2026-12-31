@@ -5,6 +5,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
+        - FFMPEG_IMAGE=${FFMPEG_IMAGE:-ffmpeg-export}
         - BACKEND_IP=${BACKEND_IP}
         - BACKEND_PORT=${BACKEND_PORT}
         - RELEASE=${RELEASE}
