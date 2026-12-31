@@ -80,6 +80,35 @@ func TestTitleResolverLookupInfoAndDownloadPoster(t *testing.T) {
 	}
 }
 
+func TestTitleResolverSearch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/suggestion/t/the matrix.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"d":[
+			{"id":"nm0000206","l":"Keanu Reeves"},
+			{"id":"tt0133093","l":"The Matrix","y":1999,"q":"feature","s":"Keanu Reeves, Laurence Fishburne","i":{"imageUrl":"https://img.example/matrix.jpg"}},
+			{"id":"tt0234215","l":"The Matrix Reloaded","y":2003,"q":"feature"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	resolver := NewTitleResolver("")
+	resolver.SetEndpoints(srv.URL, srv.URL+"/unused")
+
+	results, err := resolver.Search(context.Background(), "  The   Matrix  ")
+	if err != nil {
+		t.Fatalf("Search failed: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 title results (skipping nm person), got %d: %+v", len(results), results)
+	}
+	if results[0].IMDbID != "tt0133093" || results[0].Title != "The Matrix" || results[0].Year != 1999 || results[0].PosterURL != "https://img.example/matrix.jpg" {
+		t.Fatalf("unexpected first search result: %+v", results[0])
+	}
+}
+
 func TestMetadataStoreAndScannerOverrides(t *testing.T) {
 	mediaDir := t.TempDir()
 	dataDir := t.TempDir()
