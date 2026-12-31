@@ -758,6 +758,31 @@
                 return data;
             }
 
+            async function persistMetadata() {
+                const res = await fetch('/api/files/metadata', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        path: relPath,
+                        title: titleInput.value.trim(),
+                        imdb_id: imdbInput.value.trim()
+                    })
+                });
+                if (!res.ok) {
+                    const msg = (await res.text()).trim();
+                    throw new Error(msg || ('HTTP ' + res.status));
+                }
+                const data = await res.json();
+                if (data.file) {
+                    currentFile = data.file;
+                    titleInput.value = data.file.title || '';
+                    imdbInput.value = data.file.imdb_id || '';
+                    updateCachedFile(data.file);
+                }
+                item.classList.remove('dirty');
+                return data;
+            }
+
             async function fetchIMDbName() {
                 const rawId = imdbInput.value.trim();
                 if (!rawId) {
@@ -767,6 +792,7 @@
                 }
                 fetchNameBtn.disabled = true;
                 imdbPosterBtn.disabled = true;
+                saveBtn.disabled = true;
                 setStatus('Looking up IMDb…');
                 try {
                     const res = await fetch('/api/imdb/lookup?id=' + encodeURIComponent(rawId));
@@ -785,22 +811,25 @@
                     titleInput.value = info.title;
                     markDirty();
                     const yearPart = info.year ? (' (' + info.year + ')') : '';
+                    setStatus('Saving ' + info.title + yearPart + '…');
+                    await persistMetadata();
                     if (info.poster_url) {
-                        setStatus('Found: ' + info.title + yearPart + ' · Downloading poster…');
+                        setStatus('Saved: ' + info.title + yearPart + ' · Downloading poster…');
                         try {
                             await downloadIMDbPoster(info.imdb_id || rawId);
-                            setStatus('Found: ' + info.title + yearPart + ' + poster saved — click Save', 'ok');
+                            setStatus('Saved: ' + info.title + yearPart + ' + poster ✓', 'ok');
                         } catch (posterErr) {
-                            setStatus('Found: ' + info.title + yearPart + ' (poster failed: ' + posterErr.message + ') — click Save', 'ok');
+                            setStatus('Saved: ' + info.title + yearPart + ' ✓ (poster failed: ' + posterErr.message + ')', 'ok');
                         }
                     } else {
-                        setStatus('Found: ' + info.title + yearPart + ' — click Save', 'ok');
+                        setStatus('Saved: ' + info.title + yearPart + ' ✓', 'ok');
                     }
                 } catch (err) {
                     setStatus('IMDb lookup failed: ' + err.message, 'err');
                 } finally {
                     fetchNameBtn.disabled = false;
                     imdbPosterBtn.disabled = false;
+                    saveBtn.disabled = false;
                 }
             }
 
@@ -829,19 +858,29 @@
                 searchPanel.style.display = 'none';
                 markDirty();
                 const yearPart = entry.year ? (' (' + entry.year + ')') : '';
-                if (entry.poster_url && entry.imdb_id) {
-                    imdbPosterBtn.disabled = true;
-                    setStatus('Selected: ' + entry.title + yearPart + ' · Downloading poster…');
-                    try {
-                        await downloadIMDbPoster(entry.imdb_id);
-                        setStatus('Selected: ' + entry.title + yearPart + ' + poster saved — click Save', 'ok');
-                    } catch (err) {
-                        setStatus('Selected: ' + entry.title + yearPart + ' (poster failed: ' + err.message + ') — click Save', 'ok');
-                    } finally {
-                        imdbPosterBtn.disabled = false;
+                saveBtn.disabled = true;
+                fetchNameBtn.disabled = true;
+                imdbPosterBtn.disabled = true;
+                setStatus('Saving ' + entry.title + yearPart + '…');
+                try {
+                    await persistMetadata();
+                    if (entry.poster_url && entry.imdb_id) {
+                        setStatus('Saved: ' + entry.title + yearPart + ' · Downloading poster…');
+                        try {
+                            await downloadIMDbPoster(entry.imdb_id);
+                            setStatus('Saved: ' + entry.title + yearPart + ' + poster ✓', 'ok');
+                        } catch (err) {
+                            setStatus('Saved: ' + entry.title + yearPart + ' ✓ (poster failed: ' + err.message + ')', 'ok');
+                        }
+                    } else {
+                        setStatus('Saved: ' + entry.title + yearPart + ' ✓', 'ok');
                     }
-                } else {
-                    setStatus('Selected: ' + entry.title + yearPart + ' — click Save', 'ok');
+                } catch (err) {
+                    setStatus('Save failed: ' + err.message, 'err');
+                } finally {
+                    saveBtn.disabled = false;
+                    fetchNameBtn.disabled = false;
+                    imdbPosterBtn.disabled = false;
                 }
             }
 
@@ -961,27 +1000,7 @@
                 saveBtn.disabled = true;
                 setStatus('Saving…');
                 try {
-                    const res = await fetch('/api/files/metadata', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            path: relPath,
-                            title: titleInput.value.trim(),
-                            imdb_id: imdbInput.value.trim()
-                        })
-                    });
-                    if (!res.ok) {
-                        const msg = (await res.text()).trim();
-                        throw new Error(msg || ('HTTP ' + res.status));
-                    }
-                    const data = await res.json();
-                    if (data.file) {
-                        currentFile = data.file;
-                        titleInput.value = data.file.title || '';
-                        imdbInput.value = data.file.imdb_id || '';
-                        updateCachedFile(data.file);
-                    }
-                    item.classList.remove('dirty');
+                    await persistMetadata();
                     setStatus('Saved ✓', 'ok');
                 } catch (err) {
                     setStatus('Save failed: ' + err.message, 'err');
