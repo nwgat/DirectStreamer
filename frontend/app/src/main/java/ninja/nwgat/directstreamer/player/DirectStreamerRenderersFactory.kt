@@ -129,7 +129,7 @@ class DirectStreamerRenderersFactory(
                 val infos = super.getDecoderInfos(codecSelector, format, requiresSecureDecoder).toMutableList()
 
                 val isAv1OrAvcDv = codecs.startsWith("dav1") || codecs.startsWith("dvav")
-                val isHevcDv = !isProfile7 &&
+                val isHevcDv = (!isProfile7 || liveDv7To81) &&
                     !isAv1OrAvcDv &&
                     format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
 
