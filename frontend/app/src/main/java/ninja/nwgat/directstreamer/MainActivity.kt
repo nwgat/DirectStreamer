@@ -45,20 +45,20 @@ class MainActivity : AppCompatActivity() {
         private const val COLOR_DV_UNKNOWN = "#888888"
 
         private val DEMO_FILES: List<FileItem> = listOf(
-            Triple("Wing It!", 2023, "u9lj-c29dxI" to "https://i.ytimg.com/vi/u9lj-c29dxI/maxresdefault.jpg"),
-            Triple("Charge", 2022, "UXqq0ZvbOnk" to "https://upload.wikimedia.org/wikipedia/commons/d/db/Charge-movie_poster.png"),
-            Triple("Sprite Fright", 2021, "_cMxraX_5RE" to "https://upload.wikimedia.org/wikipedia/commons/9/98/Sprite_Fright-movie_poster.png"),
-            Triple("Coffee Run", 2020, "PVGeM40dABA" to "https://upload.wikimedia.org/wikipedia/commons/a/a7/Coffee_Run-movie_poster.png"),
-            Triple("Spring", 2019, "WhWc3b3KhnY" to "https://upload.wikimedia.org/wikipedia/commons/0/05/Spring2019PillarPosterBlender.jpg"),
-            Triple("Hero", 2018, "pKmSdY56VtY" to "https://i.ytimg.com/vi/pKmSdY56VtY/maxresdefault.jpg"),
-            Triple("Agent 327: Operation Barbershop", 2017, "mN0zPOpADL4" to "https://upload.wikimedia.org/wikipedia/commons/a/a9/Agent_327_-_Operation_Barbershop-movie_poster_alternate.jpg"),
-            Triple("Caminandes: Llamigos", 2016, "SkVqJ1SGeL0" to "https://i.ytimg.com/vi/SkVqJ1SGeL0/maxresdefault.jpg"),
-            Triple("Cosmos Laundromat", 2015, "Y-rmzh0PI3c" to "https://upload.wikimedia.org/wikipedia/commons/c/c5/CosmosLaundromatPoster.jpg"),
-            Triple("Caminandes: Gran Dillama", 2013, "Z4C82eyhwgU" to "https://i.ytimg.com/vi/Z4C82eyhwgU/maxresdefault.jpg"),
-            Triple("Tears of Steel", 2012, "R6MlUcmOul8" to "https://upload.wikimedia.org/wikipedia/commons/7/70/Tos-poster.png"),
-            Triple("Sintel", 2010, "eRsGyueVLvQ" to "https://upload.wikimedia.org/wikipedia/commons/8/8f/Sintel_poster.jpg"),
-            Triple("Big Buck Bunny", 2008, "aqz-KE-bpKQ" to "https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg"),
-            Triple("Elephants Dream", 2006, "TLkA0RELQ1g" to "https://upload.wikimedia.org/wikipedia/commons/0/0c/ElephantsDreamPoster.jpg")
+            Triple("Wing It!", 2023, "u9lj-c29dxI" to "https://studio.blender.org/files/public/thumbnail/5a/7f/5a7f8d34e775b6697359b0b346768b00_s.webp"),
+            Triple("Charge", 2022, "UXqq0ZvbOnk" to "https://studio.blender.org/files/public/thumbnail/b5/70/b570f74834b1285d3c7d3b0d2931312f_s.webp"),
+            Triple("Sprite Fright", 2021, "_cMxraX_5RE" to "https://studio.blender.org/files/public/thumbnail/0e/ba/0ebafd023db8012c9cf45729aae3f0a3_s.webp"),
+            Triple("Coffee Run", 2020, "PVGeM40dABA" to "https://studio.blender.org/files/public/thumbnail/e1/61/e16126cd776e07cb2df9984884302271_s.webp"),
+            Triple("Spring", 2019, "WhWc3b3KhnY" to "https://studio.blender.org/files/public/thumbnail/b8/49/b84972d44b98524e033df9f2cb031c9d_s.webp"),
+            Triple("Hero", 2018, "pKmSdY56VtY" to "https://studio.blender.org/files/public/thumbnail/47/87/4787fcf7db77c2c751fb052d8313f9df_s.webp"),
+            Triple("Agent 327: Operation Barbershop", 2017, "mN0zPOpADL4" to "https://studio.blender.org/files/public/thumbnail/9c/6c/9c6c0e494cc2603ec7c67c5ef8cf3e24_s.webp"),
+            Triple("Caminandes: Llamigos", 2016, "SkVqJ1SGeL0" to "https://studio.blender.org/files/public/thumbnail/fe/e4/fee4b4ac994a3876e7fd952988d9ccb9_s.webp"),
+            Triple("Cosmos Laundromat", 2015, "Y-rmzh0PI3c" to "https://studio.blender.org/files/public/thumbnail/94/55/94559f6e2562bfc8498072adcfa56dfa_s.webp"),
+            Triple("Caminandes: Gran Dillama", 2013, "Z4C82eyhwgU" to "https://studio.blender.org/files/public/thumbnail/68/96/68965b9b766cc7b45a50479bc622201e_s.webp"),
+            Triple("Tears of Steel", 2012, "R6MlUcmOul8" to "https://studio.blender.org/files/public/thumbnail/a9/bc/a9bc1e6f8c771621f1dc7ed06cfbb11c_s.webp"),
+            Triple("Sintel", 2010, "eRsGyueVLvQ" to "https://studio.blender.org/files/public/thumbnail/7b/1a/7b1ac6abc0c220d909b02a9c60500cf9_s.webp"),
+            Triple("Big Buck Bunny", 2008, "aqz-KE-bpKQ" to "https://studio.blender.org/files/public/thumbnail/bd/04/bd0431f8cc0400345741fa9e05036d7e_s.webp"),
+            Triple("Elephants Dream", 2006, "TLkA0RELQ1g" to "https://studio.blender.org/files/public/thumbnail/18/4e/184ef8780b4449281ed1540a9821d94c_s.webp")
         ).mapIndexed { idx, (title, year, pair) ->
             val (youtubeId, posterUrl) = pair
             FileItem(

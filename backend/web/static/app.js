@@ -141,20 +141,20 @@
 
     // Blender Studio open movies (https://studio.blender.org/films/) used when demo_mode is "yes".
     const DEMO_FILES = [
-        { title: 'Wing It!', name: 'Wing It! (2023)', year: 2023, youtubeId: 'u9lj-c29dxI', poster: 'https://i.ytimg.com/vi/u9lj-c29dxI/maxresdefault.jpg' },
-        { title: 'Charge', name: 'Charge (2022)', year: 2022, youtubeId: 'UXqq0ZvbOnk', poster: 'https://upload.wikimedia.org/wikipedia/commons/d/db/Charge-movie_poster.png' },
-        { title: 'Sprite Fright', name: 'Sprite Fright (2021)', year: 2021, youtubeId: '_cMxraX_5RE', poster: 'https://upload.wikimedia.org/wikipedia/commons/9/98/Sprite_Fright-movie_poster.png' },
-        { title: 'Coffee Run', name: 'Coffee Run (2020)', year: 2020, youtubeId: 'PVGeM40dABA', poster: 'https://upload.wikimedia.org/wikipedia/commons/a/a7/Coffee_Run-movie_poster.png' },
-        { title: 'Spring', name: 'Spring (2019)', year: 2019, youtubeId: 'WhWc3b3KhnY', poster: 'https://upload.wikimedia.org/wikipedia/commons/0/05/Spring2019PillarPosterBlender.jpg' },
-        { title: 'Hero', name: 'Hero (2018)', year: 2018, youtubeId: 'pKmSdY56VtY', poster: 'https://i.ytimg.com/vi/pKmSdY56VtY/maxresdefault.jpg' },
-        { title: 'Agent 327: Operation Barbershop', name: 'Agent 327: Operation Barbershop (2017)', year: 2017, youtubeId: 'mN0zPOpADL4', poster: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Agent_327_-_Operation_Barbershop-movie_poster_alternate.jpg' },
-        { title: 'Caminandes: Llamigos', name: 'Caminandes: Llamigos (2016)', year: 2016, youtubeId: 'SkVqJ1SGeL0', poster: 'https://i.ytimg.com/vi/SkVqJ1SGeL0/maxresdefault.jpg' },
-        { title: 'Cosmos Laundromat', name: 'Cosmos Laundromat (2015)', year: 2015, youtubeId: 'Y-rmzh0PI3c', poster: 'https://upload.wikimedia.org/wikipedia/commons/c/c5/CosmosLaundromatPoster.jpg' },
-        { title: 'Caminandes: Gran Dillama', name: 'Caminandes: Gran Dillama (2013)', year: 2013, youtubeId: 'Z4C82eyhwgU', poster: 'https://i.ytimg.com/vi/Z4C82eyhwgU/maxresdefault.jpg' },
-        { title: 'Tears of Steel', name: 'Tears of Steel (2012)', year: 2012, youtubeId: 'R6MlUcmOul8', poster: 'https://upload.wikimedia.org/wikipedia/commons/7/70/Tos-poster.png' },
-        { title: 'Sintel', name: 'Sintel (2010)', year: 2010, youtubeId: 'eRsGyueVLvQ', poster: 'https://upload.wikimedia.org/wikipedia/commons/8/8f/Sintel_poster.jpg' },
-        { title: 'Big Buck Bunny', name: 'Big Buck Bunny (2008)', year: 2008, youtubeId: 'aqz-KE-bpKQ', poster: 'https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg' },
-        { title: 'Elephants Dream', name: 'Elephants Dream (2006)', year: 2006, youtubeId: 'TLkA0RELQ1g', poster: 'https://upload.wikimedia.org/wikipedia/commons/0/0c/ElephantsDreamPoster.jpg' }
+        { title: 'Wing It!', name: 'Wing It! (2023)', year: 2023, youtubeId: 'u9lj-c29dxI', poster: 'https://studio.blender.org/files/public/thumbnail/5a/7f/5a7f8d34e775b6697359b0b346768b00_s.webp' },
+        { title: 'Charge', name: 'Charge (2022)', year: 2022, youtubeId: 'UXqq0ZvbOnk', poster: 'https://studio.blender.org/files/public/thumbnail/b5/70/b570f74834b1285d3c7d3b0d2931312f_s.webp' },
+        { title: 'Sprite Fright', name: 'Sprite Fright (2021)', year: 2021, youtubeId: '_cMxraX_5RE', poster: 'https://studio.blender.org/files/public/thumbnail/0e/ba/0ebafd023db8012c9cf45729aae3f0a3_s.webp' },
+        { title: 'Coffee Run', name: 'Coffee Run (2020)', year: 2020, youtubeId: 'PVGeM40dABA', poster: 'https://studio.blender.org/files/public/thumbnail/e1/61/e16126cd776e07cb2df9984884302271_s.webp' },
+        { title: 'Spring', name: 'Spring (2019)', year: 2019, youtubeId: 'WhWc3b3KhnY', poster: 'https://studio.blender.org/files/public/thumbnail/b8/49/b84972d44b98524e033df9f2cb031c9d_s.webp' },
+        { title: 'Hero', name: 'Hero (2018)', year: 2018, youtubeId: 'pKmSdY56VtY', poster: 'https://studio.blender.org/files/public/thumbnail/47/87/4787fcf7db77c2c751fb052d8313f9df_s.webp' },
+        { title: 'Agent 327: Operation Barbershop', name: 'Agent 327: Operation Barbershop (2017)', year: 2017, youtubeId: 'mN0zPOpADL4', poster: 'https://studio.blender.org/files/public/thumbnail/9c/6c/9c6c0e494cc2603ec7c67c5ef8cf3e24_s.webp' },
+        { title: 'Caminandes: Llamigos', name: 'Caminandes: Llamigos (2016)', year: 2016, youtubeId: 'SkVqJ1SGeL0', poster: 'https://studio.blender.org/files/public/thumbnail/fe/e4/fee4b4ac994a3876e7fd952988d9ccb9_s.webp' },
+        { title: 'Cosmos Laundromat', name: 'Cosmos Laundromat (2015)', year: 2015, youtubeId: 'Y-rmzh0PI3c', poster: 'https://studio.blender.org/files/public/thumbnail/94/55/94559f6e2562bfc8498072adcfa56dfa_s.webp' },
+        { title: 'Caminandes: Gran Dillama', name: 'Caminandes: Gran Dillama (2013)', year: 2013, youtubeId: 'Z4C82eyhwgU', poster: 'https://studio.blender.org/files/public/thumbnail/68/96/68965b9b766cc7b45a50479bc622201e_s.webp' },
+        { title: 'Tears of Steel', name: 'Tears of Steel (2012)', year: 2012, youtubeId: 'R6MlUcmOul8', poster: 'https://studio.blender.org/files/public/thumbnail/a9/bc/a9bc1e6f8c771621f1dc7ed06cfbb11c_s.webp' },
+        { title: 'Sintel', name: 'Sintel (2010)', year: 2010, youtubeId: 'eRsGyueVLvQ', poster: 'https://studio.blender.org/files/public/thumbnail/7b/1a/7b1ac6abc0c220d909b02a9c60500cf9_s.webp' },
+        { title: 'Big Buck Bunny', name: 'Big Buck Bunny (2008)', year: 2008, youtubeId: 'aqz-KE-bpKQ', poster: 'https://studio.blender.org/files/public/thumbnail/bd/04/bd0431f8cc0400345741fa9e05036d7e_s.webp' },
+        { title: 'Elephants Dream', name: 'Elephants Dream (2006)', year: 2006, youtubeId: 'TLkA0RELQ1g', poster: 'https://studio.blender.org/files/public/thumbnail/18/4e/184ef8780b4449281ed1540a9821d94c_s.webp' }
     ].map((film, idx) => ({
         title: film.title,
         name: film.name,
