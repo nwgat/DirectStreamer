@@ -1,15 +1,16 @@
 services:
   scrtool:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: scrtool/Dockerfile
     network_mode: host
     environment:
       - BASE_URL=${BASE_URL:-http://localhost:8282}
-      - APK_PATH=${APK_PATH:-}
+      - APK_PATH=${APK_PATH:-/scrtool/ds-client.apk}
       - OUT_DIR=/output
       - CAPTURE_WEBUI=${CAPTURE_WEBUI:-yes}
       - CAPTURE_ANDROID=${CAPTURE_ANDROID:-yes}
+      - DEMO_MODE=${DEMO_MODE:-yes}
     # Uncomment for hardware-accelerated Android emulator on Linux hosts:
     # devices:
     #   - /dev/kvm:/dev/kvm
