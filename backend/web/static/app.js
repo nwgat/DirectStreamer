@@ -16,7 +16,7 @@
 
     // Request a server-downscaled poster (backend ?w= thumbnails).
     function thumbUrl(url, width) {
-        if (!width) return url;
+        if (!width || /^https?:\/\//i.test(url)) return url;
         return url + (url.includes('?') ? '&' : '?') + 'w=' + width;
     }
 
@@ -137,6 +137,37 @@
     }
 
     let currentEncAudio = 'no';
+    let currentDemoMode = 'no';
+
+    // Blender Studio open movies (https://studio.blender.org/films/) used when demo_mode is "yes".
+    const DEMO_FILES = [
+        { title: 'Wing It!', name: 'Wing It! (2023)', year: 2023, youtubeId: 'u9lj-c29dxI', poster: 'https://i.ytimg.com/vi/u9lj-c29dxI/maxresdefault.jpg' },
+        { title: 'Charge', name: 'Charge (2022)', year: 2022, youtubeId: 'UXqq0ZvbOnk', poster: 'https://upload.wikimedia.org/wikipedia/commons/d/db/Charge-movie_poster.png' },
+        { title: 'Sprite Fright', name: 'Sprite Fright (2021)', year: 2021, youtubeId: '_cMxraX_5RE', poster: 'https://upload.wikimedia.org/wikipedia/commons/9/98/Sprite_Fright-movie_poster.png' },
+        { title: 'Coffee Run', name: 'Coffee Run (2020)', year: 2020, youtubeId: 'PVGeM40dABA', poster: 'https://upload.wikimedia.org/wikipedia/commons/a/a7/Coffee_Run-movie_poster.png' },
+        { title: 'Spring', name: 'Spring (2019)', year: 2019, youtubeId: 'WhWc3b3KhnY', poster: 'https://upload.wikimedia.org/wikipedia/commons/0/05/Spring2019PillarPosterBlender.jpg' },
+        { title: 'Hero', name: 'Hero (2018)', year: 2018, youtubeId: 'pKmSdY56VtY', poster: 'https://i.ytimg.com/vi/pKmSdY56VtY/maxresdefault.jpg' },
+        { title: 'Agent 327: Operation Barbershop', name: 'Agent 327: Operation Barbershop (2017)', year: 2017, youtubeId: 'mN0zPOpADL4', poster: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Agent_327_-_Operation_Barbershop-movie_poster_alternate.jpg' },
+        { title: 'Caminandes: Llamigos', name: 'Caminandes: Llamigos (2016)', year: 2016, youtubeId: 'SkVqJ1SGeL0', poster: 'https://i.ytimg.com/vi/SkVqJ1SGeL0/maxresdefault.jpg' },
+        { title: 'Cosmos Laundromat', name: 'Cosmos Laundromat (2015)', year: 2015, youtubeId: 'Y-rmzh0PI3c', poster: 'https://upload.wikimedia.org/wikipedia/commons/c/c5/CosmosLaundromatPoster.jpg' },
+        { title: 'Caminandes: Gran Dillama', name: 'Caminandes: Gran Dillama (2013)', year: 2013, youtubeId: 'Z4C82eyhwgU', poster: 'https://i.ytimg.com/vi/Z4C82eyhwgU/maxresdefault.jpg' },
+        { title: 'Tears of Steel', name: 'Tears of Steel (2012)', year: 2012, youtubeId: 'R6MlUcmOul8', poster: 'https://upload.wikimedia.org/wikipedia/commons/7/70/Tos-poster.png' },
+        { title: 'Sintel', name: 'Sintel (2010)', year: 2010, youtubeId: 'eRsGyueVLvQ', poster: 'https://upload.wikimedia.org/wikipedia/commons/8/8f/Sintel_poster.jpg' },
+        { title: 'Big Buck Bunny', name: 'Big Buck Bunny (2008)', year: 2008, youtubeId: 'aqz-KE-bpKQ', poster: 'https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg' },
+        { title: 'Elephants Dream', name: 'Elephants Dream (2006)', year: 2006, youtubeId: 'TLkA0RELQ1g', poster: 'https://upload.wikimedia.org/wikipedia/commons/0/0c/ElephantsDreamPoster.jpg' }
+    ].map((film, idx) => ({
+        title: film.title,
+        name: film.name,
+        path: 'demo/' + film.youtubeId,
+        year: film.year,
+        url: 'https://www.youtube.com/watch?v=' + film.youtubeId,
+        youtube_url: 'https://www.youtube.com/watch?v=' + film.youtubeId,
+        poster_url: film.poster,
+        fallback_poster_url: 'https://i.ytimg.com/vi/' + film.youtubeId + '/hqdefault.jpg',
+        hdr_type: 'Blender',
+        mod_time: Date.UTC(film.year, 0, 1) / 1000 - idx,
+        demo: true
+    }));
 
     async function encodeAudioOnDemand(file, btn) {
         btn.disabled = true;
@@ -166,6 +197,24 @@
     function createActionButtons(file) {
         const actions = document.createElement('div');
         actions.className = 'actions';
+
+        if (file.demo && file.youtube_url) {
+            const ytLink = document.createElement('a');
+            ytLink.className = 'btn-youtube';
+            ytLink.href = file.youtube_url;
+            ytLink.target = '_blank';
+            ytLink.rel = 'noopener noreferrer';
+            ytLink.textContent = '▶ YouTube';
+            actions.appendChild(ytLink);
+
+            const tvBtn = document.createElement('button');
+            tvBtn.type = 'button';
+            tvBtn.className = 'btn-tv';
+            tvBtn.textContent = '📺 TV';
+            tvBtn.addEventListener('click', () => playOnTV(file.youtube_url, null, null, null));
+            actions.appendChild(tvBtn);
+            return actions;
+        }
 
         if (!file.audio_url && (currentEncAudio === 'ondemand' || currentEncAudio === 'yes')) {
             const encBtn = document.createElement('button');
@@ -228,16 +277,29 @@
 
                 const mediaBox = document.createElement('div');
                 mediaBox.className = 'poster-art';
-                mediaBox.addEventListener('click', () =>
-                    playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null, file.audio_lufs, file.audio_peak)
-                );
+                mediaBox.addEventListener('click', () => {
+                    if (file.demo && file.youtube_url) {
+                        window.open(file.youtube_url, '_blank', 'noopener,noreferrer');
+                        return;
+                    }
+                    playOnTV(file.url, file.subtitle_url || null, file.hdr_type || null, file.audio_url || null, file.audio_lufs, file.audio_peak);
+                });
 
                 if (file.poster_url) {
                     const img = document.createElement('img');
                     img.src = thumbUrl(file.poster_url, thumbWidths.poster);
                     img.alt = label;
                     img.loading = 'lazy';
+                    if (file.demo) {
+                        img.referrerPolicy = 'no-referrer';
+                    }
+                    let usedFallback = false;
                     img.addEventListener('error', () => {
+                        if (!usedFallback && file.fallback_poster_url && img.src !== file.fallback_poster_url) {
+                            usedFallback = true;
+                            img.src = file.fallback_poster_url;
+                            return;
+                        }
                         img.remove();
                         const fb = document.createElement('div');
                         fb.className = 'poster-fallback';
@@ -296,7 +358,18 @@
                     thumb.src = thumbUrl(file.poster_url, thumbWidths.list);
                     thumb.alt = '';
                     thumb.loading = 'lazy';
-                    thumb.addEventListener('error', () => thumb.remove());
+                    if (file.demo) {
+                        thumb.referrerPolicy = 'no-referrer';
+                    }
+                    let usedFallback = false;
+                    thumb.addEventListener('error', () => {
+                        if (!usedFallback && file.fallback_poster_url && thumb.src !== file.fallback_poster_url) {
+                            usedFallback = true;
+                            thumb.src = file.fallback_poster_url;
+                            return;
+                        }
+                        thumb.remove();
+                    });
                     item.appendChild(thumb);
                 }
 
@@ -351,8 +424,9 @@
     }
 
     function applySearchFilter() {
+        const source = currentDemoMode === 'yes' ? DEMO_FILES : allFiles;
         const query = (document.getElementById('file-search').value || '').trim().toLowerCase();
-        const filtered = !query ? allFiles : allFiles.filter(file =>
+        const filtered = !query ? source : source.filter(file =>
             (file.title || '').toLowerCase().includes(query) ||
             (file.imdb_id || '').toLowerCase().includes(query) ||
             (file.name || '').toLowerCase().includes(query) ||
@@ -1669,6 +1743,7 @@
             document.getElementById('cfg-view-mode').value = data.view_mode || 'list';
             document.getElementById('cfg-sort-mode').value = normalizeSortMode(data.sort_mode);
             document.getElementById('cfg-mkv-poster').value = data.mkv_poster || 'no';
+            document.getElementById('cfg-demo-mode').value = data.demo_mode || 'no';
             document.getElementById('cfg-thumb-poster-width').value = data.thumb_poster_width || '400';
             document.getElementById('cfg-thumb-list-width').value = data.thumb_list_width || '120';
             document.getElementById('cfg-thumb-tv-width').value = data.thumb_tv_width || '600';
@@ -1707,6 +1782,7 @@
             view_mode: document.getElementById('cfg-view-mode').value,
             sort_mode: normalizeSortMode(document.getElementById('cfg-sort-mode').value),
             mkv_poster: document.getElementById('cfg-mkv-poster').value,
+            demo_mode: document.getElementById('cfg-demo-mode').value,
             thumb_poster_width: String(parseThumbWidth(document.getElementById('cfg-thumb-poster-width').value, 400)),
             thumb_list_width: String(parseThumbWidth(document.getElementById('cfg-thumb-list-width').value, 120)),
             thumb_tv_width: String(parseThumbWidth(document.getElementById('cfg-thumb-tv-width').value, 600))
@@ -1720,8 +1796,8 @@
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             currentEncAudio = payload.enc_audio;
+            currentDemoMode = payload.demo_mode === 'yes' ? 'yes' : 'no';
             applyThumbConfig(payload);
-            if (allFiles.length) renderFiles(allFiles);
             setViewMode(payload.view_mode, true);
             setSortMode(payload.sort_mode, true);
             applySearchFilter();
@@ -2018,8 +2094,11 @@
             if (!res.ok) return;
             const data = await res.json();
             currentEncAudio = data.enc_audio || 'no';
+            if (data.demo_mode === 'yes' || data.demo_mode === 'no') {
+                currentDemoMode = data.demo_mode;
+            }
             applyThumbConfig(data);
-            let changed = false;
+            let changed = currentDemoMode === 'yes';
             if (!hasLocalViewMode && (data.view_mode === 'poster' || data.view_mode === 'list')) {
                 currentViewMode = data.view_mode;
                 updateViewModeButton();

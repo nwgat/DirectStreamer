@@ -10,7 +10,7 @@ func TestStoreLoadDefaultsAndPersist(t *testing.T) {
 	store := NewStore(cfgPath)
 
 	got := store.Get()
-	if got.ShowToasts != "yes" || got.PauseRemaining != "yes" || got.Fallback != "yes" || got.Tunneling != "no" || got.Subtitles != "always" || got.EncAudioNorm != "no" || got.EncAudioWorkers != "auto" || got.TvNormTarget != "-14" || got.TvNormLimiter != "yes" || got.ViewMode != "list" || got.SortMode != "recent" || got.MkvPoster != "no" {
+	if got.ShowToasts != "yes" || got.PauseRemaining != "yes" || got.Fallback != "yes" || got.Tunneling != "no" || got.Subtitles != "always" || got.EncAudioNorm != "no" || got.EncAudioWorkers != "auto" || got.TvNormTarget != "-14" || got.TvNormLimiter != "yes" || got.ViewMode != "list" || got.SortMode != "recent" || got.MkvPoster != "no" || got.DemoMode != "no" {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
 
@@ -26,12 +26,13 @@ func TestStoreLoadDefaultsAndPersist(t *testing.T) {
 	updated.ViewMode = "poster"
 	updated.SortMode = "release"
 	updated.MkvPoster = "yes"
+	updated.DemoMode = "yes"
 	if err := store.Update(updated); err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
 
 	reloaded := NewStore(cfgPath).Get()
-	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" || reloaded.PauseRemaining != "no" || reloaded.Tunneling != "yes" || reloaded.EncAudioNorm != "client" || reloaded.EncAudioWorkers != "2" || reloaded.TvNormTarget != "-16" || reloaded.TvNormLimiter != "no" || reloaded.ViewMode != "poster" || reloaded.SortMode != "release" || reloaded.MkvPoster != "yes" {
+	if reloaded.TvIP != "192.168.1.50" || reloaded.HideFolders != "Extras, Sample" || reloaded.PauseRemaining != "no" || reloaded.Tunneling != "yes" || reloaded.EncAudioNorm != "client" || reloaded.EncAudioWorkers != "2" || reloaded.TvNormTarget != "-16" || reloaded.TvNormLimiter != "no" || reloaded.ViewMode != "poster" || reloaded.SortMode != "release" || reloaded.MkvPoster != "yes" || reloaded.DemoMode != "yes" {
 		t.Fatalf("reloaded config mismatch: %+v", reloaded)
 	}
 }

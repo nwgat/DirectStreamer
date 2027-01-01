@@ -164,6 +164,27 @@ button:hover {
     color: white;
 }
 
+.btn-youtube {
+    background: #cc0000;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: opacity 0.2s;
+    font-size: 0.85em;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.btn-youtube:hover {
+    opacity: 0.85;
+}
+
 #play-url-section {
     text-align: center;
     background: #242424;
@@ -415,7 +436,8 @@ button:hover {
     justify-content: space-between;
 }
 
-.poster-meta .actions button {
+.poster-meta .actions button,
+.poster-meta .actions a {
     flex: 1;
     padding: 7px 6px;
     font-size: 0.8em;
