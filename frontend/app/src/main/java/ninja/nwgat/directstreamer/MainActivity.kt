@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -42,6 +43,35 @@ class MainActivity : AppCompatActivity() {
         private const val COLOR_DV_WARN = "#F59E0B"
         private const val COLOR_DV_OFF = "#EF4444"
         private const val COLOR_DV_UNKNOWN = "#888888"
+
+        private val DEMO_FILES: List<FileItem> = listOf(
+            Triple("Wing It!", 2023, "u9lj-c29dxI" to "https://i.ytimg.com/vi/u9lj-c29dxI/maxresdefault.jpg"),
+            Triple("Charge", 2022, "UXqq0ZvbOnk" to "https://upload.wikimedia.org/wikipedia/commons/d/db/Charge-movie_poster.png"),
+            Triple("Sprite Fright", 2021, "_cMxraX_5RE" to "https://upload.wikimedia.org/wikipedia/commons/9/98/Sprite_Fright-movie_poster.png"),
+            Triple("Coffee Run", 2020, "PVGeM40dABA" to "https://upload.wikimedia.org/wikipedia/commons/a/a7/Coffee_Run-movie_poster.png"),
+            Triple("Spring", 2019, "WhWc3b3KhnY" to "https://upload.wikimedia.org/wikipedia/commons/0/05/Spring2019PillarPosterBlender.jpg"),
+            Triple("Hero", 2018, "pKmSdY56VtY" to "https://i.ytimg.com/vi/pKmSdY56VtY/maxresdefault.jpg"),
+            Triple("Agent 327: Operation Barbershop", 2017, "mN0zPOpADL4" to "https://upload.wikimedia.org/wikipedia/commons/a/a9/Agent_327_-_Operation_Barbershop-movie_poster_alternate.jpg"),
+            Triple("Caminandes: Llamigos", 2016, "SkVqJ1SGeL0" to "https://i.ytimg.com/vi/SkVqJ1SGeL0/maxresdefault.jpg"),
+            Triple("Cosmos Laundromat", 2015, "Y-rmzh0PI3c" to "https://upload.wikimedia.org/wikipedia/commons/c/c5/CosmosLaundromatPoster.jpg"),
+            Triple("Caminandes: Gran Dillama", 2013, "Z4C82eyhwgU" to "https://i.ytimg.com/vi/Z4C82eyhwgU/maxresdefault.jpg"),
+            Triple("Tears of Steel", 2012, "R6MlUcmOul8" to "https://upload.wikimedia.org/wikipedia/commons/7/70/Tos-poster.png"),
+            Triple("Sintel", 2010, "eRsGyueVLvQ" to "https://upload.wikimedia.org/wikipedia/commons/8/8f/Sintel_poster.jpg"),
+            Triple("Big Buck Bunny", 2008, "aqz-KE-bpKQ" to "https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg"),
+            Triple("Elephants Dream", 2006, "TLkA0RELQ1g" to "https://upload.wikimedia.org/wikipedia/commons/0/0c/ElephantsDreamPoster.jpg")
+        ).mapIndexed { idx, (title, year, pair) ->
+            val (youtubeId, posterUrl) = pair
+            FileItem(
+                name = "$title ($year)",
+                title = title,
+                url = "https://www.youtube.com/watch?v=$youtubeId",
+                type = "video/mp4",
+                hdrType = "Blender",
+                posterUrl = posterUrl,
+                year = year,
+                modTime = (year.toLong() * 100_000L) - idx
+            )
+        }
     }
 
     private lateinit var recyclerView: RecyclerView
@@ -196,10 +226,14 @@ class MainActivity : AppCompatActivity() {
             else -> "Sort: Recent"
         }
 
-        if (currentFiles.isNotEmpty()) {
-            adapter.submitList(sortFiles(currentFiles, normalized))
+        val activeFiles = displayedFiles()
+        if (activeFiles.isNotEmpty()) {
+            adapter.submitList(sortFiles(activeFiles, normalized))
         }
     }
+
+    private fun displayedFiles(): List<FileItem> =
+        if (AppConfig.demoMode) DEMO_FILES else currentFiles
 
     private fun sortKey(item: FileItem): String =
         (item.title ?: item.name.substringBeforeLast('.', item.name)).lowercase()
@@ -262,6 +296,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchPlayer(fileItem: FileItem) {
+        val parsed = Uri.parse(fileItem.url)
+        val host = parsed.host?.lowercase() ?: ""
+        if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, parsed))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Failed to open YouTube: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val intent = Intent(this, PlayerActivity::class.java).apply {
             putExtra(PlayerActivity.EXTRA_URL, fileItem.url)
             putExtra(PlayerActivity.EXTRA_HDR_TYPE, fileItem.hdrType)
@@ -378,7 +422,7 @@ class MainActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 if (!freshLoaded.get()) {
                     currentFiles = cached
-                    adapter.submitList(sortFiles(cached, AppConfig.sortMode))
+                    adapter.submitList(sortFiles(displayedFiles(), AppConfig.sortMode))
                 }
             }
         }
@@ -397,7 +441,7 @@ class MainActivity : AppCompatActivity() {
             freshLoaded.set(true)
             withContext(Dispatchers.Main) {
                 currentFiles = files
-                adapter.submitList(sortFiles(files, AppConfig.sortMode))
+                adapter.submitList(sortFiles(displayedFiles(), AppConfig.sortMode))
             }
         }
     }
