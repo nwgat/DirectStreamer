@@ -11,8 +11,7 @@ services:
       - CAPTURE_WEBUI=${CAPTURE_WEBUI:-yes}
       - CAPTURE_ANDROID=${CAPTURE_ANDROID:-yes}
       - DEMO_MODE=${DEMO_MODE:-yes}
-    # Uncomment for hardware-accelerated Android emulator on Linux hosts:
-    # devices:
-    #   - /dev/kvm:/dev/kvm
+    devices:
+      - /dev/kvm:/dev/kvm
     volumes:
       - .:/output
