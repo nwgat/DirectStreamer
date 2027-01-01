@@ -23,6 +23,7 @@ RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
     && avdmanager create avd -n tv_1080p -k "system-images;android-36;android-tv;x86_64" -d "tv_1080p" --force
 
 WORKDIR /scrtool
+RUN npm init -y > /dev/null && npm install --no-save playwright@1.50.0
 COPY capture.sh /scrtool/capture.sh
 RUN chmod +x /scrtool/capture.sh
 
