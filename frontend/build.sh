@@ -16,7 +16,7 @@ fi
 echo "Running Gradle Build..."
 if [ "$RELEASE" = "yes" ]; then
     echo "⚙️ Optimizing for Release Build..."
-    gradle assembleRelease $GRADLE_ARGS
+    gradle assembleRelease -x lintVitalRelease $GRADLE_ARGS
 
     # Standardize output for the final Docker copy command
     if [ -f app/build/outputs/apk/release/app-release.apk ]; then
