@@ -6,6 +6,12 @@ DirectStreamer is a high-performance, containerized streaming solution designed 
 
 why you say? many of the current options have horrible HDR compatibility issues
 
+
+<img width="1920" height="1080" alt="android-demo-1080p" src="https://github.com/user-attachments/assets/1fd51ed7-1cc9-4098-890d-84f3b0dd4ce5" />
+<img width="1920" height="1080" alt="webui-demo-1080p" src="https://github.com/user-attachments/assets/22c4c34d-eda9-467f-8738-613539012f6a" />
+
+
+
 ## ✨ Key Features
 
 *   **Direct Play Architecture:** Minimalistic Player UI with a modular Go backend serving media files directly to the client.
