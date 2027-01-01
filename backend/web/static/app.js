@@ -433,7 +433,7 @@
             .replace(/[._]+/g, ' ')
             .replace(/[()]/g, ' ');
         cleaned = cleaned.replace(
-            /\b(2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|remux|web-dl|webdl|webrip|hdtv|dv|dovi|hdr|hdr10|hdr10plus|hlg|x264|x265|h264|h265|hevc|av1|truehd|atmos|dts|dtshd|dts-hd|eac3|ac3|flac|aac|ddp|10bit|repack|proper)\b.*/i,
+            /\b(2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|remux|web-dl|webdl|webrip|hdtv|dv|dovi|hdr|hdr10|hdr10plus|hlg|x264|x265|h264|h265|hevc|av1|truehd|atmos|dts|dtshd|dts-hd|eac3|ac3|flac|aac|ddp|10bit|repack\d*|proper|hybrid|recommended|theatrical\s+cut|unrated|extended)\b.*/i,
             ''
         );
         cleaned = cleaned.replace(/[-–—\s]+$/g, '').replace(/\s+/g, ' ').trim();
