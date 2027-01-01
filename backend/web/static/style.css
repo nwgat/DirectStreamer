@@ -209,11 +209,88 @@ button:hover {
     gap: 10px;
 }
 
+.settings-layout {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+}
+
+.settings-sidebar {
+    width: 230px;
+    flex-shrink: 0;
+    background: #1b1b1b;
+    border: 1px solid #2e2e2e;
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#settings-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 10px;
+    border-radius: 6px;
+    border: 1px solid #333;
+    background: #121212;
+    color: #fff;
+    font-size: 0.9em;
+}
+
+#settings-search:focus {
+    outline: none;
+    border-color: #007bff;
+}
+
+.settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.settings-cat-btn {
+    text-align: left;
+    background: transparent;
+    color: #ccc;
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-size: 0.9em;
+    font-weight: bold;
+    border: 1px solid transparent;
+}
+
+.settings-cat-btn:hover {
+    background: #282828;
+    color: #fff;
+    opacity: 1;
+}
+
+.settings-cat-btn.active {
+    background: #007bff;
+    color: #fff;
+}
+
+.settings-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.settings-category-title {
+    font-size: 1.05em;
+    font-weight: bold;
+    color: #fff;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #2e2e2e;
+}
+
 .form-group {
-    margin-bottom: 15px;
+    margin-bottom: 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 16px;
     background: #242424;
     padding: 12px;
     border-radius: 6px;
@@ -238,6 +315,34 @@ button:hover {
 .form-actions {
     text-align: right;
     margin-top: 15px;
+}
+
+@media (max-width: 720px) {
+    .settings-layout {
+        flex-direction: column;
+    }
+
+    .settings-sidebar {
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .settings-nav {
+        flex-direction: row;
+        overflow-x: auto;
+        padding-bottom: 2px;
+    }
+
+    .settings-cat-btn {
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .form-group {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
 }
 
 #player-modal {
