@@ -117,7 +117,7 @@ RUN chmod +x build.sh
 COPY frontend/app/ ./app/
 COPY --from=rust-dovi-builder /out/jniLibs /android/app/src/main/jniLibs
 # Include per-host signing keystore if present (LICENSE guarantees COPY succeeds when absent)
-COPY LICENSE ds-store/signing.keystor[e] /tmp/signing/
+COPY LICENSE ds-stor[e]/signing.keystor[e] /tmp/signing/
 
 # Declare runtime/signing ARGs late so changing IP/port/RELEASE/keystore never busts toolchain or Rust layers
 ARG BACKEND_IP
