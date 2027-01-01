@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-http://host.docker.internal:8282}"
+BASE_URL="${BASE_URL:-http://localhost:8282}"
 OUT_DIR="${OUT_DIR:-/output}"
 CAPTURE_WEBUI="${CAPTURE_WEBUI:-yes}"
 CAPTURE_ANDROID="${CAPTURE_ANDROID:-yes}"
