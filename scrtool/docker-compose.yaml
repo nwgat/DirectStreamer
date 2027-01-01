@@ -1,0 +1,18 @@
+services:
+  scrtool:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - BASE_URL=${BASE_URL:-http://host.docker.internal:8282}
+      - APK_PATH=${APK_PATH:-}
+      - OUT_DIR=/output
+      - CAPTURE_WEBUI=${CAPTURE_WEBUI:-yes}
+      - CAPTURE_ANDROID=${CAPTURE_ANDROID:-yes}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Uncomment for hardware-accelerated Android emulator on Linux hosts:
+    # devices:
+    #   - /dev/kvm:/dev/kvm
+    volumes:
+      - .:/output
