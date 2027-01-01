@@ -2053,6 +2053,67 @@
             e.preventDefault();
         }
     }, { passive: false });
+    let activeSettingsCategory = 'general';
+
+    function updateSettingsView() {
+        const searchInput = document.getElementById('settings-search');
+        const query = ((searchInput && searchInput.value) || '').trim().toLowerCase();
+        const groups = document.querySelectorAll('#config-form .form-group[data-category]');
+        const titleEl = document.getElementById('settings-category-title');
+        const emptyEl = document.getElementById('settings-empty');
+        let visibleCount = 0;
+
+        groups.forEach(group => {
+            if (query) {
+                const text = (group.textContent || '').toLowerCase();
+                const controls = group.querySelectorAll('input, select');
+                let meta = '';
+                controls.forEach(el => {
+                    meta += ' ' + (el.id || '') + ' ' + (el.placeholder || '');
+                });
+                const match = text.includes(query) || meta.toLowerCase().includes(query);
+                group.style.display = match ? '' : 'none';
+                if (match) visibleCount++;
+            } else {
+                const match = group.dataset.category === activeSettingsCategory;
+                group.style.display = match ? '' : 'none';
+                if (match) visibleCount++;
+            }
+        });
+
+        document.querySelectorAll('.settings-cat-btn').forEach(btn => {
+            btn.classList.toggle('active', !query && btn.dataset.category === activeSettingsCategory);
+        });
+
+        if (titleEl) {
+            if (query) {
+                titleEl.textContent = 'Search results (' + visibleCount + ')';
+            } else {
+                const activeBtn = document.querySelector('.settings-cat-btn[data-category="' + activeSettingsCategory + '"]');
+                titleEl.textContent = activeBtn ? activeBtn.textContent : 'Settings';
+            }
+        }
+        if (emptyEl) {
+            emptyEl.style.display = visibleCount === 0 ? '' : 'none';
+        }
+    }
+
+    function initSettingsUI() {
+        const searchInput = document.getElementById('settings-search');
+        if (searchInput) {
+            searchInput.addEventListener('input', updateSettingsView);
+        }
+        document.querySelectorAll('.settings-cat-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeSettingsCategory = btn.dataset.category || 'general';
+                if (searchInput) searchInput.value = '';
+                updateSettingsView();
+            });
+        });
+        updateSettingsView();
+    }
+
+    initSettingsUI();
     document.getElementById('config-form').addEventListener('submit', saveSettings);
     document.getElementById('cfg-audio-preset').addEventListener('change', e => {
         if (e.target.value !== 'custom') {
