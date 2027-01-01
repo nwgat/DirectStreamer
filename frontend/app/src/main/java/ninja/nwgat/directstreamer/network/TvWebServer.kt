@@ -88,6 +88,23 @@ object TvWebServer {
             return
         }
 
+        val parsed = Uri.parse(url)
+        val host = parsed.host?.lowercase() ?: ""
+        if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+            val ytIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(ytIntent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open YouTube URL: $url", e)
+                writeResponse(socket, "500 Internal Server Error", """{"error":"failed to open youtube"}""")
+                return
+            }
+            writeResponse(socket, "200 OK", """{"status":"success"}""")
+            return
+        }
+
         val intent = Intent(context, PlayerActivity::class.java).apply {
             putExtra(PlayerActivity.EXTRA_URL, url)
             uri.getQueryParameter("sub")?.let { putExtra(PlayerActivity.EXTRA_SUBTITLE_URL, it) }
