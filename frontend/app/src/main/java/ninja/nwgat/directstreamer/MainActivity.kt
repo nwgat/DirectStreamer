@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -42,6 +43,35 @@ class MainActivity : AppCompatActivity() {
         private const val COLOR_DV_WARN = "#F59E0B"
         private const val COLOR_DV_OFF = "#EF4444"
         private const val COLOR_DV_UNKNOWN = "#888888"
+
+        private val DEMO_FILES: List<FileItem> = listOf(
+            Triple("Wing It!", 2023, "u9lj-c29dxI" to "https://studio.blender.org/files/public/thumbnail/5a/7f/5a7f8d34e775b6697359b0b346768b00_s.webp"),
+            Triple("Charge", 2022, "UXqq0ZvbOnk" to "https://studio.blender.org/files/public/thumbnail/b5/70/b570f74834b1285d3c7d3b0d2931312f_s.webp"),
+            Triple("Sprite Fright", 2021, "_cMxraX_5RE" to "https://studio.blender.org/files/public/thumbnail/0e/ba/0ebafd023db8012c9cf45729aae3f0a3_s.webp"),
+            Triple("Coffee Run", 2020, "PVGeM40dABA" to "https://studio.blender.org/files/public/thumbnail/e1/61/e16126cd776e07cb2df9984884302271_s.webp"),
+            Triple("Spring", 2019, "WhWc3b3KhnY" to "https://studio.blender.org/files/public/thumbnail/b8/49/b84972d44b98524e033df9f2cb031c9d_s.webp"),
+            Triple("Hero", 2018, "pKmSdY56VtY" to "https://studio.blender.org/files/public/thumbnail/47/87/4787fcf7db77c2c751fb052d8313f9df_s.webp"),
+            Triple("Agent 327: Operation Barbershop", 2017, "mN0zPOpADL4" to "https://studio.blender.org/files/public/thumbnail/9c/6c/9c6c0e494cc2603ec7c67c5ef8cf3e24_s.webp"),
+            Triple("Caminandes: Llamigos", 2016, "SkVqJ1SGeL0" to "https://studio.blender.org/files/public/thumbnail/fe/e4/fee4b4ac994a3876e7fd952988d9ccb9_s.webp"),
+            Triple("Cosmos Laundromat", 2015, "Y-rmzh0PI3c" to "https://studio.blender.org/files/public/thumbnail/94/55/94559f6e2562bfc8498072adcfa56dfa_s.webp"),
+            Triple("Caminandes: Gran Dillama", 2013, "Z4C82eyhwgU" to "https://studio.blender.org/files/public/thumbnail/68/96/68965b9b766cc7b45a50479bc622201e_s.webp"),
+            Triple("Tears of Steel", 2012, "R6MlUcmOul8" to "https://studio.blender.org/files/public/thumbnail/a9/bc/a9bc1e6f8c771621f1dc7ed06cfbb11c_s.webp"),
+            Triple("Sintel", 2010, "eRsGyueVLvQ" to "https://studio.blender.org/files/public/thumbnail/7b/1a/7b1ac6abc0c220d909b02a9c60500cf9_s.webp"),
+            Triple("Big Buck Bunny", 2008, "aqz-KE-bpKQ" to "https://studio.blender.org/files/public/thumbnail/bd/04/bd0431f8cc0400345741fa9e05036d7e_s.webp"),
+            Triple("Elephants Dream", 2006, "TLkA0RELQ1g" to "https://studio.blender.org/files/public/thumbnail/18/4e/184ef8780b4449281ed1540a9821d94c_s.webp")
+        ).mapIndexed { idx, (title, year, pair) ->
+            val (youtubeId, posterUrl) = pair
+            FileItem(
+                name = "$title ($year)",
+                title = title,
+                url = "https://www.youtube.com/watch?v=$youtubeId",
+                type = "video/mp4",
+                hdrType = "Blender",
+                posterUrl = posterUrl,
+                year = year,
+                modTime = (year.toLong() * 100_000L) - idx
+            )
+        }
     }
 
     private lateinit var recyclerView: RecyclerView
@@ -196,10 +226,14 @@ class MainActivity : AppCompatActivity() {
             else -> "Sort: Recent"
         }
 
-        if (currentFiles.isNotEmpty()) {
-            adapter.submitList(sortFiles(currentFiles, normalized))
+        val activeFiles = displayedFiles()
+        if (activeFiles.isNotEmpty()) {
+            adapter.submitList(sortFiles(activeFiles, normalized))
         }
     }
+
+    private fun displayedFiles(): List<FileItem> =
+        if (AppConfig.demoMode) DEMO_FILES else currentFiles
 
     private fun sortKey(item: FileItem): String =
         (item.title ?: item.name.substringBeforeLast('.', item.name)).lowercase()
@@ -262,6 +296,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchPlayer(fileItem: FileItem) {
+        val parsed = Uri.parse(fileItem.url)
+        val host = parsed.host?.lowercase() ?: ""
+        if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, parsed))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Failed to open YouTube: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val intent = Intent(this, PlayerActivity::class.java).apply {
             putExtra(PlayerActivity.EXTRA_URL, fileItem.url)
             putExtra(PlayerActivity.EXTRA_HDR_TYPE, fileItem.hdrType)
@@ -378,7 +422,7 @@ class MainActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 if (!freshLoaded.get()) {
                     currentFiles = cached
-                    adapter.submitList(sortFiles(cached, AppConfig.sortMode))
+                    adapter.submitList(sortFiles(displayedFiles(), AppConfig.sortMode))
                 }
             }
         }
@@ -397,7 +441,7 @@ class MainActivity : AppCompatActivity() {
             freshLoaded.set(true)
             withContext(Dispatchers.Main) {
                 currentFiles = files
-                adapter.submitList(sortFiles(files, AppConfig.sortMode))
+                adapter.submitList(sortFiles(displayedFiles(), AppConfig.sortMode))
             }
         }
     }

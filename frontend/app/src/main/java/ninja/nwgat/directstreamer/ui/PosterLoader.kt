@@ -47,6 +47,9 @@ object PosterLoader {
 
     // Backend downscales via ?w= (width from config thumb_tv_width; 0 = original).
     private fun thumbUrl(url: String): String {
+        if (url.startsWith("https://studio.blender.org/") || url.startsWith("https://upload.wikimedia.org/") || url.startsWith("https://i.ytimg.com/")) {
+            return url
+        }
         val w = AppConfig.thumbTvWidth
         if (w <= 0) return url
         return url + (if (url.contains('?')) "&" else "?") + "w=" + w

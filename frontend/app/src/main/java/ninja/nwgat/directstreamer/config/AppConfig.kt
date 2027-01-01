@@ -16,6 +16,7 @@ object AppConfig {
     @Volatile var tvNormLimiter: Boolean = true
     @Volatile var viewMode: String = "list"
     @Volatile var sortMode: String = "recent"
+    @Volatile var demoMode: Boolean = false
     /** Server-side poster thumbnail width in px; 0 = original image. */
     @Volatile var thumbTvWidth: Int = 600
     @Volatile var onConfigChanged: (() -> Unit)? = null
@@ -41,6 +42,9 @@ object AppConfig {
         }
         if (json.has("sort_mode")) {
             sortMode = normalizeSortMode(json.optString("sort_mode", "recent"))
+        }
+        if (json.has("demo_mode")) {
+            demoMode = json.optString("demo_mode", "no") == "yes"
         }
         json.optString("thumb_tv_width", "").toIntOrNull()?.let {
             if (it in 0..1280) thumbTvWidth = it
@@ -74,6 +78,9 @@ object AppConfig {
         }
         uri.getQueryParameter("sort_mode")?.let {
             sortMode = normalizeSortMode(it)
+        }
+        uri.getQueryParameter("demo_mode")?.let {
+            demoMode = (it == "yes")
         }
         onConfigChanged?.invoke()
     }
