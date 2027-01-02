@@ -66,3 +66,49 @@ func TestHandlerRangeAndPathTraversal(t *testing.T) {
 		t.Fatalf("expected image/png for .png, got %q", got)
 	}
 }
+
+func TestHandlerPosterCacheHeaders(t *testing.T) {
+	mediaDir := t.TempDir()
+	cfgStore := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	scanner := media.NewScanner(mediaDir, "127.0.0.1", "8282", cfgStore)
+
+	posterBytes := []byte("\xff\xd8\xff\xe0fake-jpeg")
+	if err := os.WriteFile(filepath.Join(mediaDir, "movie.jpg"), posterBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := NewHandler(mediaDir, scanner, cfgStore)
+
+	req := httptest.NewRequest(http.MethodGet, "/stream/movie.jpg", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800" {
+		t.Fatalf("unexpected Cache-Control: %q", got)
+	}
+	etag := rec.Header().Get("ETag")
+	lastMod := rec.Header().Get("Last-Modified")
+	if etag == "" || lastMod == "" {
+		t.Fatalf("expected ETag and Last-Modified headers, got etag=%q lastMod=%q", etag, lastMod)
+	}
+
+	// If-None-Match should return 304.
+	req = httptest.NewRequest(http.MethodGet, "/stream/movie.jpg", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 for matching ETag, got %d", rec.Code)
+	}
+
+	// If-Modified-Since should return 304.
+	req = httptest.NewRequest(http.MethodGet, "/stream/movie.jpg", nil)
+	req.Header.Set("If-Modified-Since", lastMod)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 for If-Modified-Since, got %d", rec.Code)
+	}
+}

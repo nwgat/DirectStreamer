@@ -950,7 +950,14 @@ const (
 // servePosterImage serves srcPath, or a cached downscaled JPEG when the
 // request carries ?w=<width>. Falls back to the original on any failure.
 func (s *Server) servePosterImage(w http.ResponseWriter, r *http.Request, srcPath, mimeType string, info os.FileInfo) {
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	if r.URL.Query().Get("v") != "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+	}
+	servePath := srcPath
+	serveInfo := info
+	serveMIME := mimeType
 	if width, err := strconv.Atoi(r.URL.Query().Get("w")); err == nil && width > 0 && s.deps.PosterCacheDir != "" {
 		if width < minThumbWidth {
 			width = minThumbWidth
@@ -958,15 +965,18 @@ func (s *Server) servePosterImage(w http.ResponseWriter, r *http.Request, srcPat
 			width = maxThumbWidth
 		}
 		if thumb, err := s.posterThumb(srcPath, info, width); err == nil {
-			w.Header().Set("Content-Type", "image/jpeg")
-			http.ServeFile(w, r, thumb)
-			return
+			if st, statErr := os.Stat(thumb); statErr == nil {
+				servePath = thumb
+				serveInfo = st
+				serveMIME = "image/jpeg"
+			}
 		} else {
 			log.Printf("⚠️ Poster thumbnail failed for %s: %v", filepath.Base(srcPath), err)
 		}
 	}
-	w.Header().Set("Content-Type", mimeType)
-	http.ServeFile(w, r, srcPath)
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, serveInfo.Size(), serveInfo.ModTime().UnixNano()))
+	w.Header().Set("Content-Type", serveMIME)
+	http.ServeFile(w, r, servePath)
 }
 
 // posterThumb returns a cached JPEG scaled to width (never upscaled), generating it with ffmpeg if needed.

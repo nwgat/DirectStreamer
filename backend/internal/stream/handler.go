@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"directstreamer/internal/config"
 	"directstreamer/internal/media"
@@ -84,7 +85,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logPlaybackStart(reqPath, r.RemoteAddr)
 	}
 	if media.IsPosterFile(reqPath) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		etag := fmt.Sprintf(`"%x-%x"`, stat.Size(), stat.ModTime().UnixNano())
+		modTime := stat.ModTime().UTC().Truncate(time.Second)
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Last-Modified", modTime.Format(http.TimeFormat))
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			if match := r.Header.Get("If-None-Match"); match != "" && etagMatches(match, etag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			if ims := r.Header.Get("If-Modified-Since"); ims != "" && r.Header.Get("If-None-Match") == "" {
+				if t, parseErr := http.ParseTime(ims); parseErr == nil && !modTime.After(t) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
+		}
 	}
 
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -125,6 +142,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	throttled := NewThrottledReader(reader, h.bytesPerSec)
 	buf := make([]byte, streamCopyBufferSize)
 	_, _ = io.CopyBuffer(w, throttled, buf)
+}
+
+func etagMatches(header, etag string) bool {
+	for _, part := range strings.Split(header, ",") {
+		candidate := strings.TrimSpace(part)
+		if candidate == "*" || candidate == etag || strings.TrimPrefix(candidate, "W/") == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) resolveSafePath(reqPath string) (string, bool) {
