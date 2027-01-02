@@ -20,6 +20,141 @@
         return url + (url.includes('?') ? '&' : '?') + 'w=' + width;
     }
 
+    // Persistent browser poster cache (IndexedDB + in-memory blob URLs).
+    // Works on plain HTTP LAN origins (unlike Cache API / Service Workers)
+    // and survives Ctrl+R reloads and new tabs without hitting the server.
+    const POSTER_CACHE_DB = 'ds_poster_cache';
+    const POSTER_CACHE_STORE = 'posters';
+    const POSTER_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+    const posterObjectUrls = new Map();
+    const posterInflight = new Map();
+    let posterDbPromise = null;
+
+    function isCacheablePosterUrl(url) {
+        if (!url) return false;
+        try {
+            const parsed = new URL(url, window.location.origin);
+            return /^\/(poster|custom-poster|stream)\//.test(parsed.pathname);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function isVersionedPosterUrl(url) {
+        try {
+            const parsed = new URL(url, window.location.origin);
+            return parsed.searchParams.has('v');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function openPosterDb() {
+        if (posterDbPromise) return posterDbPromise;
+        if (!window.indexedDB) {
+            posterDbPromise = Promise.resolve(null);
+            return posterDbPromise;
+        }
+        posterDbPromise = new Promise(resolve => {
+            try {
+                const req = indexedDB.open(POSTER_CACHE_DB, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(POSTER_CACHE_STORE)) {
+                        db.createObjectStore(POSTER_CACHE_STORE);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            } catch (e) {
+                resolve(null);
+            }
+        });
+        return posterDbPromise;
+    }
+
+    function readPosterFromDb(url) {
+        return openPosterDb().then(db => {
+            if (!db) return null;
+            return new Promise(resolve => {
+                try {
+                    const tx = db.transaction(POSTER_CACHE_STORE, 'readonly');
+                    const req = tx.objectStore(POSTER_CACHE_STORE).get(url);
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                } catch (e) {
+                    resolve(null);
+                }
+            });
+        });
+    }
+
+    function writePosterToDb(url, blob) {
+        openPosterDb().then(db => {
+            if (!db) return;
+            try {
+                const tx = db.transaction(POSTER_CACHE_STORE, 'readwrite');
+                tx.objectStore(POSTER_CACHE_STORE).put({ blob, ts: Date.now() }, url);
+            } catch (e) {
+            }
+        });
+    }
+
+    function resolveCachedPosterUrl(url) {
+        if (posterObjectUrls.has(url)) {
+            return Promise.resolve(posterObjectUrls.get(url));
+        }
+        if (posterInflight.has(url)) {
+            return posterInflight.get(url);
+        }
+        const task = (async () => {
+            const entry = await readPosterFromDb(url);
+            if (entry && entry.blob) {
+                const fresh = isVersionedPosterUrl(url) || (Date.now() - (entry.ts || 0) < POSTER_CACHE_TTL_MS);
+                if (fresh) {
+                    const objUrl = URL.createObjectURL(entry.blob);
+                    posterObjectUrls.set(url, objUrl);
+                    return objUrl;
+                }
+            }
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            writePosterToDb(url, blob);
+            const objUrl = URL.createObjectURL(blob);
+            posterObjectUrls.set(url, objUrl);
+            return objUrl;
+        })().finally(() => {
+            posterInflight.delete(url);
+        });
+        posterInflight.set(url, task);
+        return task;
+    }
+
+    function setPosterSrc(img, url) {
+        img.dataset.posterUrl = url || '';
+        if (!url) return;
+        if (!isCacheablePosterUrl(url)) {
+            img.src = url;
+            return;
+        }
+        if (posterObjectUrls.has(url)) {
+            img.src = posterObjectUrls.get(url);
+            return;
+        }
+        resolveCachedPosterUrl(url)
+            .then(objUrl => {
+                if (img.dataset.posterUrl === url) {
+                    img.src = objUrl;
+                }
+            })
+            .catch(() => {
+                if (img.dataset.posterUrl === url) {
+                    img.src = url;
+                }
+            });
+    }
+
     let currentViewMode = localStorage.getItem('ds_view_mode') === 'poster' ? 'poster' : 'list';
 
     function updateViewModeButton() {
@@ -287,7 +422,6 @@
 
                 if (file.poster_url) {
                     const img = document.createElement('img');
-                    img.src = thumbUrl(file.poster_url, thumbWidths.poster);
                     img.alt = label;
                     img.loading = 'lazy';
                     if (file.demo) {
@@ -306,6 +440,7 @@
                         fb.textContent = label;
                         mediaBox.appendChild(fb);
                     });
+                    setPosterSrc(img, thumbUrl(file.poster_url, thumbWidths.poster));
                     mediaBox.appendChild(img);
                 } else {
                     const fb = document.createElement('div');
@@ -355,7 +490,6 @@
                 if (file.poster_url) {
                     const thumb = document.createElement('img');
                     thumb.className = 'file-thumb';
-                    thumb.src = thumbUrl(file.poster_url, thumbWidths.list);
                     thumb.alt = '';
                     thumb.loading = 'lazy';
                     if (file.demo) {
@@ -370,6 +504,7 @@
                         }
                         thumb.remove();
                     });
+                    setPosterSrc(thumb, thumbUrl(file.poster_url, thumbWidths.list));
                     item.appendChild(thumb);
                 }
 
@@ -560,7 +695,6 @@
                 overlay.textContent = 'Ctrl+V to paste';
                 if (posterUrl) {
                     const img = document.createElement('img');
-                    img.src = posterUrl;
                     img.alt = displayTitle(currentFile, true);
                     img.loading = 'lazy';
                     img.addEventListener('error', () => {
@@ -570,6 +704,7 @@
                         ph.textContent = 'Click & Ctrl+V';
                         posterBox.insertBefore(ph, overlay);
                     });
+                    setPosterSrc(img, posterUrl);
                     posterBox.appendChild(img);
                 } else {
                     const ph = document.createElement('div');
