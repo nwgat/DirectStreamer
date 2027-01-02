@@ -1479,6 +1479,12 @@
         onlyChk.checked = true;
         onlyLbl.appendChild(onlyChk);
         onlyLbl.appendChild(document.createTextNode(' only files without IMDb ID'));
+        const noPosterLbl = document.createElement('label');
+        const noPosterChk = document.createElement('input');
+        noPosterChk.type = 'checkbox';
+        noPosterChk.checked = false;
+        noPosterLbl.appendChild(noPosterChk);
+        noPosterLbl.appendChild(document.createTextNode(' only files without poster'));
         const filterLbl = document.createElement('label');
         const filterChk = document.createElement('input');
         filterChk.type = 'checkbox';
@@ -1510,6 +1516,7 @@
                 }
             }
             if (onlyChk.checked) files = files.filter(f => !f.imdb_id);
+            if (noPosterChk.checked) files = files.filter(f => !f.poster_url);
             return files;
         }
         function refreshCount() {
@@ -1518,11 +1525,13 @@
             startBtn.disabled = n === 0;
         }
         onlyChk.addEventListener('change', refreshCount);
+        noPosterChk.addEventListener('change', refreshCount);
         filterChk.addEventListener('change', refreshCount);
         refreshCount();
 
         head.appendChild(title);
         head.appendChild(onlyLbl);
+        head.appendChild(noPosterLbl);
         head.appendChild(filterLbl);
         head.appendChild(count);
         head.appendChild(startBtn);
@@ -1568,7 +1577,7 @@
         startBtn.addEventListener('click', async () => {
             const files = targetFiles();
             if (files.length === 0) return;
-            onlyChk.disabled = filterChk.disabled = startBtn.disabled = true;
+            onlyChk.disabled = noPosterChk.disabled = filterChk.disabled = startBtn.disabled = true;
             list.textContent = '';
             wizard.rows = files.map(file => {
                 const { query, year } = parseQueryAndYear(file);
