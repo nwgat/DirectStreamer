@@ -85,7 +85,7 @@ func TestHandlerPosterCacheHeaders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
-	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800" {
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800, immutable" {
 		t.Fatalf("unexpected Cache-Control: %q", got)
 	}
 	etag := rec.Header().Get("ETag")

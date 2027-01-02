@@ -415,7 +415,7 @@ func TestEditMetadataAndPosterEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), pngBytes) {
 		t.Fatalf("unexpected /custom-poster/ response: code=%d ct=%q len=%d", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
 	}
-	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800" {
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800, immutable" {
 		t.Fatalf("unexpected unversioned Cache-Control: %q", got)
 	}
 	etag := rec.Header().Get("ETag")

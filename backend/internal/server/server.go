@@ -957,7 +957,7 @@ func (s *Server) servePosterImage(w http.ResponseWriter, r *http.Request, srcPat
 	if r.URL.Query().Get("v") != "" {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
-		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
 	}
 	servePath := srcPath
 	serveInfo := info

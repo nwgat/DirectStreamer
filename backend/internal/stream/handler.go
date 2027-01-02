@@ -87,7 +87,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if media.IsPosterFile(reqPath) {
 		etag := fmt.Sprintf(`"%x-%x"`, stat.Size(), stat.ModTime().UnixNano())
 		modTime := stat.ModTime().UTC().Truncate(time.Second)
-		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Last-Modified", modTime.Format(http.TimeFormat))
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
