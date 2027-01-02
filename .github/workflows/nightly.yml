@@ -1,15 +1,15 @@
-name: Test Builds
+name: Nightly
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "0 0 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-builds-${{ github.ref }}
+  group: nightly-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -181,7 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          TAG="test-${SHORT_SHA}"
+          TAG="nightly-${SHORT_SHA}"
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
           else
@@ -189,6 +189,6 @@ jobs:
               --repo "${GITHUB_REPOSITORY}" \
               --target "${GITHUB_SHA}" \
               --prerelease \
-              --title "Main test build (${SHORT_SHA})" \
-              --notes "Automated test builds from \`main\` commit ${GITHUB_SHA}."
+              --title "Nightly build (${SHORT_SHA})" \
+              --notes "Automated nightly build from \`main\` commit ${GITHUB_SHA}."
           fi
