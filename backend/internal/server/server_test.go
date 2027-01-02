@@ -472,3 +472,48 @@ func TestEditMetadataAndPosterEndpoints(t *testing.T) {
 	}
 }
 
+func TestHandleAbout(t *testing.T) {
+	mediaDir := t.TempDir()
+	cfgStore := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	scanner := media.NewScanner(mediaDir, "127.0.0.1", "8282", cfgStore)
+	broadcaster := logging.NewBroadcasterWithWriter(&bytes.Buffer{}, 10)
+
+	srv := New(Dependencies{
+		ConfigStore: cfgStore,
+		Scanner:     scanner,
+		Broadcaster: broadcaster,
+		MediaDir:    mediaDir,
+		PublicDir:   t.TempDir(),
+		GitCommit:   "ecff8de1234567890abcdef",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/about", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for GET /api/about, got %d", rec.Code)
+	}
+
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got["git_commit"] != "ecff8de1234567890abcdef" {
+		t.Fatalf("unexpected git_commit: %q", got["git_commit"])
+	}
+	if got["git_commit_short"] != "ecff8de" {
+		t.Fatalf("unexpected git_commit_short: %q", got["git_commit_short"])
+	}
+	if got["go_version"] == "" || got["os"] == "" || got["arch"] == "" {
+		t.Fatalf("expected runtime fields to be populated, got %+v", got)
+	}
+
+	// Reject non-GET.
+	req = httptest.NewRequest(http.MethodPost, "/api/about", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST /api/about, got %d", rec.Code)
+	}
+}
+

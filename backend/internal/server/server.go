@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +41,7 @@ type Dependencies struct {
 	AudioCacheDir  string
 	PosterCacheDir string
 	PublicDir      string
+	GitCommit      string
 	HTTPClient     *http.Client
 	RestartADB     func()
 }
@@ -89,6 +92,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/imdb/lookup", s.handleIMDbLookup)
 	s.mux.HandleFunc("/api/imdb/search", s.handleIMDbSearch)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
+	s.mux.HandleFunc("/api/about", s.handleAbout)
 	s.mux.HandleFunc("/api/audio/encode", s.handleAudioEncode)
 	s.mux.HandleFunc("/api/play_on_tv", s.handlePlayOnTV)
 	s.mux.HandleFunc("/api/tv/register", s.handleTVRegister)
@@ -1031,6 +1035,53 @@ func clientIP(r *http.Request) string {
 		return strings.TrimSpace(r.RemoteAddr)
 	}
 	return strings.TrimSpace(host)
+}
+
+func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	commit := strings.TrimSpace(s.deps.GitCommit)
+	if commit == "" {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			var modified bool
+			for _, setting := range info.Settings {
+				switch setting.Key {
+				case "vcs.revision":
+					commit = setting.Value
+				case "vcs.modified":
+					modified = setting.Value == "true"
+				}
+			}
+			if commit != "" && modified {
+				commit += "-dirty"
+			}
+		}
+	}
+	if commit == "" {
+		commit = "unknown"
+	}
+	shortCommit := commit
+	if len(shortCommit) > 7 && shortCommit != "unknown" {
+		if strings.HasSuffix(commit, "-dirty") {
+			base := strings.TrimSuffix(commit, "-dirty")
+			if len(base) > 7 {
+				base = base[:7]
+			}
+			shortCommit = base + "-dirty"
+		} else {
+			shortCommit = shortCommit[:7]
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"git_commit":       commit,
+		"git_commit_short": shortCommit,
+		"go_version":       runtime.Version(),
+		"os":               runtime.GOOS,
+		"arch":             runtime.GOARCH,
+	})
 }
 
 func defaultRestartADB() {
