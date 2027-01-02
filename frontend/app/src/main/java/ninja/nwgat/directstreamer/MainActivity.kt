@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 applyViewMode(AppConfig.viewMode, persistLocal = true)
                 applySortMode(AppConfig.sortMode, persistLocal = true)
+                adapter.notifyDataSetChanged()
             }
         }
 

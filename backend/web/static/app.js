@@ -145,8 +145,25 @@
         return span;
     }
 
+    function createAudioIcon(className) {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'currentColor');
+        svg.setAttribute('aria-label', 'External Audio');
+        svg.setAttribute('class', className || 'audio-icon');
+        const title = document.createElementNS(svgNS, 'title');
+        title.textContent = 'External Audio';
+        svg.appendChild(title);
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z');
+        svg.appendChild(path);
+        return svg;
+    }
+
     let currentEncAudio = 'no';
     let currentDemoMode = 'no';
+    let currentShowAudioIcon = 'yes';
 
     // Blender Studio open movies (https://studio.blender.org/films/) used when demo_mode is "yes".
     const DEMO_FILES = [
@@ -324,6 +341,14 @@
                     mediaBox.appendChild(fb);
                 }
 
+                if (currentShowAudioIcon === 'yes' && file.audio_url) {
+                    const audioBadge = document.createElement('span');
+                    audioBadge.className = 'poster-audio-badge';
+                    audioBadge.title = 'External Audio';
+                    audioBadge.appendChild(createAudioIcon('audio-icon'));
+                    mediaBox.appendChild(audioBadge);
+                }
+
                 if (file.hdr_type) {
                     const badge = document.createElement('span');
                     badge.className = 'poster-hdr-badge';
@@ -399,6 +424,9 @@
                 }
                 if (file.subtitle_url) {
                     nameRow.appendChild(createTag('CC', true));
+                }
+                if (currentShowAudioIcon === 'yes' && file.audio_url) {
+                    nameRow.appendChild(createAudioIcon('audio-icon'));
                 }
                 if (file.audio_url) {
                     nameRow.appendChild(createTag('External Audio', true));
@@ -1766,6 +1794,7 @@
             document.getElementById('cfg-sort-mode').value = normalizeSortMode(data.sort_mode);
             document.getElementById('cfg-mkv-poster').value = data.mkv_poster || 'no';
             document.getElementById('cfg-demo-mode').value = data.demo_mode || 'no';
+            document.getElementById('cfg-show-audio-icon').value = data.show_audio_icon || 'yes';
             document.getElementById('cfg-thumb-poster-width').value = data.thumb_poster_width || '400';
             document.getElementById('cfg-thumb-list-width').value = data.thumb_list_width || '120';
             document.getElementById('cfg-thumb-tv-width').value = data.thumb_tv_width || '600';
@@ -1805,6 +1834,7 @@
             sort_mode: normalizeSortMode(document.getElementById('cfg-sort-mode').value),
             mkv_poster: document.getElementById('cfg-mkv-poster').value,
             demo_mode: document.getElementById('cfg-demo-mode').value,
+            show_audio_icon: document.getElementById('cfg-show-audio-icon').value,
             thumb_poster_width: String(parseThumbWidth(document.getElementById('cfg-thumb-poster-width').value, 400)),
             thumb_list_width: String(parseThumbWidth(document.getElementById('cfg-thumb-list-width').value, 120)),
             thumb_tv_width: String(parseThumbWidth(document.getElementById('cfg-thumb-tv-width').value, 600))
@@ -1819,6 +1849,7 @@
             if (!res.ok) throw new Error('HTTP ' + res.status);
             currentEncAudio = payload.enc_audio;
             currentDemoMode = payload.demo_mode === 'yes' ? 'yes' : 'no';
+            currentShowAudioIcon = payload.show_audio_icon === 'no' ? 'no' : 'yes';
             applyThumbConfig(payload);
             setViewMode(payload.view_mode, true);
             setSortMode(payload.sort_mode, true);
@@ -2209,6 +2240,9 @@
             currentEncAudio = data.enc_audio || 'no';
             if (data.demo_mode === 'yes' || data.demo_mode === 'no') {
                 currentDemoMode = data.demo_mode;
+            }
+            if (data.show_audio_icon === 'yes' || data.show_audio_icon === 'no') {
+                currentShowAudioIcon = data.show_audio_icon;
             }
             applyThumbConfig(data);
             let changed = currentDemoMode === 'yes';

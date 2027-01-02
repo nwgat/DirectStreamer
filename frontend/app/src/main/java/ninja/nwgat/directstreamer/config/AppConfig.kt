@@ -17,6 +17,7 @@ object AppConfig {
     @Volatile var viewMode: String = "list"
     @Volatile var sortMode: String = "recent"
     @Volatile var demoMode: Boolean = false
+    @Volatile var showAudioIcon: Boolean = true
     /** Server-side poster thumbnail width in px; 0 = original image. */
     @Volatile var thumbTvWidth: Int = 600
     @Volatile var onConfigChanged: (() -> Unit)? = null
@@ -45,6 +46,9 @@ object AppConfig {
         }
         if (json.has("demo_mode")) {
             demoMode = json.optString("demo_mode", "no") == "yes"
+        }
+        if (json.has("show_audio_icon")) {
+            showAudioIcon = json.optString("show_audio_icon", "yes") != "no"
         }
         json.optString("thumb_tv_width", "").toIntOrNull()?.let {
             if (it in 0..1280) thumbTvWidth = it
@@ -81,6 +85,9 @@ object AppConfig {
         }
         uri.getQueryParameter("demo_mode")?.let {
             demoMode = (it == "yes")
+        }
+        uri.getQueryParameter("show_audio_icon")?.let {
+            showAudioIcon = (it != "no")
         }
         onConfigChanged?.invoke()
     }

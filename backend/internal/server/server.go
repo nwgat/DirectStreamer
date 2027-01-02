@@ -249,6 +249,9 @@ func (s *Server) pushConfigToTV(cfg config.AppConfig) {
 	if cfg.DemoMode != "" {
 		q.Set("demo_mode", cfg.DemoMode)
 	}
+	if cfg.ShowAudioIcon != "" {
+		q.Set("show_audio_icon", cfg.ShowAudioIcon)
+	}
 
 	endpoint := fmt.Sprintf("http://%s:8080/config?%s", cfg.TvIP, q.Encode())
 	resp, err := s.deps.HTTPClient.Get(endpoint)

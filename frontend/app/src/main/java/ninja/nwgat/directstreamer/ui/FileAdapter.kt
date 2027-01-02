@@ -1,15 +1,20 @@
 package ninja.nwgat.directstreamer.ui
 
 import android.graphics.Color
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import ninja.nwgat.directstreamer.R
+import ninja.nwgat.directstreamer.config.AppConfig
 import ninja.nwgat.directstreamer.model.FileItem
 import kotlin.math.roundToInt
 
@@ -46,6 +51,7 @@ class FileAdapter(
     class PosterViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val posterImage: ImageView = view.findViewById(R.id.poster_image)
         val posterFallback: TextView = view.findViewById(R.id.poster_fallback)
+        val audioBadge: ImageView = view.findViewById(R.id.poster_audio_badge)
         val hdrBadge: TextView = view.findViewById(R.id.poster_hdr_badge)
         val titleView: TextView = view.findViewById(R.id.poster_title)
         val metaView: TextView = view.findViewById(R.id.poster_meta)
@@ -89,13 +95,27 @@ class FileAdapter(
 
     private fun bindListItem(holder: ListViewHolder, item: FileItem) {
         val displayTitle = item.title ?: item.name
-        val label = buildString {
+        val text = SpannableStringBuilder().apply {
             append(displayTitle)
             if (item.year > 0 && !displayTitle.contains(item.year.toString())) append(" (${item.year})")
             if (item.subtitleUrl != null) append(" [CC]")
-            if (item.audioUrl != null) append(" [External Audio]")
+            if (item.audioUrl != null) {
+                if (AppConfig.showAudioIcon) {
+                    val icon = ContextCompat.getDrawable(holder.itemView.context, R.drawable.ic_audio)?.mutate()
+                    if (icon != null) {
+                        val size = holder.textView.textSize.roundToInt()
+                        icon.setTint(Color.parseColor("#4DA3FF"))
+                        icon.setBounds(0, 0, size, size)
+                        append("  ")
+                        val start = length
+                        append(" ")
+                        setSpan(ImageSpan(icon, ImageSpan.ALIGN_BOTTOM), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                append(" [External Audio]")
+            }
         }
-        holder.textView.text = label
+        holder.textView.text = text
         holder.itemView.setOnClickListener { onClick(item) }
     }
 
@@ -103,6 +123,12 @@ class FileAdapter(
         val displayTitle = item.title ?: item.name.substringBeforeLast('.', item.name)
         holder.titleView.text = displayTitle
         holder.posterFallback.text = displayTitle
+
+        holder.audioBadge.visibility = if (AppConfig.showAudioIcon && item.audioUrl != null) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
 
         if (item.hdrType.isNotEmpty()) {
             holder.hdrBadge.text = item.hdrType

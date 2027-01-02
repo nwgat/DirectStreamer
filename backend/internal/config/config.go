@@ -43,6 +43,7 @@ type AppConfig struct {
 	ThumbListWidth   string `json:"thumb_list_width"`
 	ThumbTvWidth     string `json:"thumb_tv_width"`
 	DemoMode         string `json:"demo_mode"`
+	ShowAudioIcon    string `json:"show_audio_icon"`
 }
 
 // Default returns an AppConfig populated with safe fallback defaults.
@@ -77,6 +78,7 @@ func Default() AppConfig {
 		ThumbListWidth:   "120",
 		ThumbTvWidth:     "600",
 		DemoMode:         "no",
+		ShowAudioIcon:    "yes",
 	}
 }
 

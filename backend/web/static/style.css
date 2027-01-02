@@ -522,6 +522,34 @@ button:hover {
     border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
+.poster-audio-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    background: rgba(0, 0, 0, 0.78);
+    color: #fff;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.audio-icon {
+    width: 14px;
+    height: 14px;
+    vertical-align: middle;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.file-name .audio-icon {
+    margin-left: 6px;
+    color: #4da3ff;
+    transform: translateY(-1px);
+}
+
 .poster-meta {
     padding: 10px 12px 12px;
     display: flex;
