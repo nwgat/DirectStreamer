@@ -1180,6 +1180,7 @@
     function normTitle(s) {
         return (s || '').toLowerCase()
             .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/['\u2018\u2019\u02bc]/g, '')
             .replace(/&/g, ' and ')
             .replace(/[^a-z0-9]+/g, ' ')
             .replace(/^(the|a|an) /, '')

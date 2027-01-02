@@ -109,6 +109,37 @@ func TestTitleResolverSearch(t *testing.T) {
 	}
 }
 
+func TestTitleResolverSearchApostropheEncodingAndFallback(t *testing.T) {
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawPath := r.URL.EscapedPath()
+		requested = append(requested, rawPath)
+		switch rawPath {
+		case "/suggestion/s/schindler%27s%20list.json":
+			_, _ = w.Write([]byte(`{"d":[]}`))
+		case "/suggestion/s/schindlers%20list.json":
+			_, _ = w.Write([]byte(`{"d":[{"id":"tt0108052","l":"Schindler's List","y":1993,"q":"feature"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	resolver := NewTitleResolver("")
+	resolver.SetEndpoints(srv.URL, srv.URL+"/unused")
+
+	results, err := resolver.Search(context.Background(), "Schindler\u2019s List")
+	if err != nil {
+		t.Fatalf("Search failed: %v", err)
+	}
+	if len(results) != 1 || results[0].IMDbID != "tt0108052" {
+		t.Fatalf("unexpected search results: %+v (requested %v)", results, requested)
+	}
+	if len(requested) != 2 || requested[0] != "/suggestion/s/schindler%27s%20list.json" || requested[1] != "/suggestion/s/schindlers%20list.json" {
+		t.Fatalf("unexpected request sequence: %v", requested)
+	}
+}
+
 func TestMetadataStoreAndScannerOverrides(t *testing.T) {
 	mediaDir := t.TempDir()
 	dataDir := t.TempDir()
