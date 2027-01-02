@@ -142,6 +142,15 @@ func TestFlacPipelineArgsAndThreads(t *testing.T) {
 		t.Fatalf("flac cli args mismatch:\ngot:  %v\nwant: %v", gotFlac, wantFlac)
 	}
 
+	gotFlacST := buildFlacArgs("/cache/out.tmp.flac", 6, false)
+	wantFlacST := []string{
+		"--silent", "--force", "--ignore-chunk-sizes",
+		"-5", "-", "-o", "/cache/out.tmp.flac",
+	}
+	if !reflect.DeepEqual(gotFlacST, wantFlacST) {
+		t.Fatalf("single-threaded flac cli args mismatch:\ngot:  %v\nwant: %v", gotFlacST, wantFlacST)
+	}
+
 	if got := flacThreads(8, 1); got != 7 {
 		t.Fatalf("flacThreads(8, 1) = %d, want 7", got)
 	}

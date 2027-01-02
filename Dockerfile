@@ -4,7 +4,7 @@ ARG FFMPEG_IMAGE=ffmpeg-export
 ARG FFMPEG_VERSION=n8.1.4
 
 # Stage 1: Build FFmpeg statically
-FROM alpine:3.23 AS ffmpeg-builder
+FROM alpine:3.25 AS ffmpeg-builder
 ARG FFMPEG_VERSION
 ENV PATH="/usr/lib/ccache/bin:${PATH}"
 ENV CCACHE_DIR=/root/.ccache
@@ -140,7 +140,7 @@ RUN --mount=type=cache,target=/root/.gradle/caches,sharing=locked \
     ./build.sh
 
 # Stage 4: Runtime Environment
-FROM alpine:3.23
+FROM alpine:3.25
 WORKDIR /app
 
 # Install runtime dependencies and libraries required for official ADB

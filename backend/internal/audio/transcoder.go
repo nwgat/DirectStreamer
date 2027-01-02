@@ -539,18 +539,40 @@ func BuildFFmpegWavArgs(inputPath string, cfg config.AppConfig) []string {
 
 // BuildFlacArgs constructs arguments for the external flac CLI reading WAV from stdin.
 func BuildFlacArgs(outputPath string, threads int) []string {
-	if threads < 1 {
-		threads = 1
-	}
-	return []string{
+	return buildFlacArgs(outputPath, threads, true)
+}
+
+func buildFlacArgs(outputPath string, threads int, multithreaded bool) []string {
+	args := []string{
 		"--silent",
 		"--force",
 		"--ignore-chunk-sizes",
-		"-j", strconv.Itoa(threads),
-		"-5",
-		"-",
-		"-o", outputPath,
 	}
+	if multithreaded {
+		if threads < 1 {
+			threads = 1
+		}
+		args = append(args, "-j", strconv.Itoa(threads))
+	}
+	args = append(args, "-5", "-", "-o", outputPath)
+	return args
+}
+
+var (
+	flacThreadsCheckOnce sync.Once
+	flacThreadsSupported bool
+)
+
+// flacSupportsThreads reports whether the installed flac binary supports -j/--threads (added in flac 1.5.0).
+func flacSupportsThreads() bool {
+	flacThreadsCheckOnce.Do(func() {
+		out, err := exec.Command("flac", "--help").CombinedOutput()
+		if err != nil && len(out) == 0 {
+			return
+		}
+		flacThreadsSupported = strings.Contains(string(out), "--threads")
+	})
+	return flacThreadsSupported
 }
 
 // flacThreads divides available CPU cores (leaving one free) across concurrent workers.
@@ -588,7 +610,7 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 	}
 
 	ffmpegCmd := lowPriorityCmd(pipeCtx, "ffmpeg", BuildFFmpegWavArgs(inputPath, cfg)...)
-	flacCmd := lowPriorityCmd(pipeCtx, "flac", BuildFlacArgs(outputPath, threads)...)
+	flacCmd := lowPriorityCmd(pipeCtx, "flac", buildFlacArgs(outputPath, threads, flacSupportsThreads())...)
 
 	var ffmpegStderr, flacStderr bytes.Buffer
 	ffmpegCmd.Stdout = pw
@@ -614,19 +636,29 @@ func encodeFlacPipeline(ctx context.Context, inputPath, outputPath string, cfg c
 	ffmpegErr := ffmpegCmd.Wait()
 	flacErr := flacCmd.Wait()
 
+	if flacErr != nil {
+		msg := strings.TrimSpace(flacStderr.String())
+		if ffmpegErr != nil {
+			ffMsg := tailLines(ffmpegStderr.String(), 4)
+			if msg != "" && ffMsg != "" {
+				return nil, fmt.Errorf("flac encode failed: %w: %s (ffmpeg: %v: %s)", flacErr, msg, ffmpegErr, ffMsg)
+			}
+			if msg != "" {
+				return nil, fmt.Errorf("flac encode failed: %w: %s (ffmpeg: %v)", flacErr, msg, ffmpegErr)
+			}
+			return nil, fmt.Errorf("flac encode failed: %w (ffmpeg: %v)", flacErr, ffmpegErr)
+		}
+		if msg != "" {
+			return nil, fmt.Errorf("flac encode failed: %w: %s", flacErr, msg)
+		}
+		return nil, fmt.Errorf("flac encode failed: %w", flacErr)
+	}
 	if ffmpegErr != nil {
 		msg := tailLines(ffmpegStderr.String(), 8)
 		if msg != "" {
 			return nil, fmt.Errorf("ffmpeg pipe failed: %w: %s", ffmpegErr, msg)
 		}
 		return nil, fmt.Errorf("ffmpeg pipe failed: %w", ffmpegErr)
-	}
-	if flacErr != nil {
-		msg := strings.TrimSpace(flacStderr.String())
-		if msg != "" {
-			return nil, fmt.Errorf("flac encode failed: %w: %s", flacErr, msg)
-		}
-		return nil, fmt.Errorf("flac encode failed: %w", flacErr)
 	}
 
 	if normalizeMode(cfg.EncAudioNorm) == "client" {
