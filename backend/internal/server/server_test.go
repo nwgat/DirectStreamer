@@ -408,12 +408,35 @@ func TestEditMetadataAndPosterEndpoints(t *testing.T) {
 		t.Fatalf("unexpected poster upload file item: %+v", posterResp.File)
 	}
 
-	// 5. Serve custom poster via /custom-poster/.
+	// 5. Serve custom poster via /custom-poster/ (unversioned and versioned).
 	req = httptest.NewRequest(http.MethodGet, "/custom-poster/Matrix.mkv", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), pngBytes) {
 		t.Fatalf("unexpected /custom-poster/ response: code=%d ct=%q len=%d", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=604800" {
+		t.Fatalf("unexpected unversioned Cache-Control: %q", got)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatalf("expected ETag header on /custom-poster/")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/custom-poster/Matrix.mkv", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 for matching ETag on /custom-poster/, got %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/custom-poster/Matrix.mkv?v=123", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for versioned /custom-poster/, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Fatalf("unexpected versioned Cache-Control: %q", got)
 	}
 
 	// 6. Fetch poster from IMDb via JSON POST /api/files/poster.
