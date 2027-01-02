@@ -1043,7 +1043,7 @@ func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	commit := strings.TrimSpace(s.deps.GitCommit)
-	if commit == "" {
+	if commit == "" || commit == "unknown" {
 		if info, ok := debug.ReadBuildInfo(); ok {
 			var modified bool
 			for _, setting := range info.Settings {
