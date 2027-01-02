@@ -1,0 +1,147 @@
+name: Test Builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-amd64:
+    name: linux-amd64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build ds-server for linux-amd64
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p ../dist
+          go build -trimpath -ldflags="-s -w" -o ../dist/ds-server-linux-amd64 .
+      - name: Inspect binary
+        run: file dist/ds-server-linux-amd64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ds-server-linux-amd64
+          path: dist/ds-server-linux-amd64
+          retention-days: 7
+          if-no-files-found: error
+
+  windows-amd64:
+    name: windows-amd64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build ds-server for windows-amd64
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          mkdir -p ../dist
+          go build -trimpath -ldflags="-s -w" -o ../dist/ds-server-windows-amd64.exe .
+      - name: Inspect binary
+        run: file dist/ds-server-windows-amd64.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ds-server-windows-amd64
+          path: dist/ds-server-windows-amd64.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  alpine:
+    name: alpine (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            goarch: amd64
+            goarm: ""
+          - arch: aarch64
+            goarch: arm64
+            goarm: ""
+          - arch: armhf
+            goarch: arm
+            goarm: "6"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build ds-server for Alpine ${{ matrix.arch }}
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+        run: |
+          mkdir -p ../dist
+          go build -trimpath -ldflags="-s -w" -o "../dist/ds-server-alpine-${{ matrix.arch }}" .
+      - name: Inspect binary
+        run: file "dist/ds-server-alpine-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ds-server-alpine-${{ matrix.arch }}
+          path: dist/ds-server-alpine-${{ matrix.arch }}
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-release:
+    name: publish-release
+    needs: [linux-amd64, windows-amd64, alpine]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: artifacts
+      - name: Collect release assets
+        run: |
+          mkdir -p dist
+          cp artifacts/ds-server-linux-amd64/ds-server-linux-amd64 dist/ds-server-linux-amd64
+          cp artifacts/ds-server-windows-amd64/ds-server-windows-amd64.exe dist/ds-server-windows-amd64.exe
+          cp artifacts/ds-server-alpine-x86_64/ds-server-alpine-x86_64 dist/ds-server-alpine-x86_64
+          cp artifacts/ds-server-alpine-aarch64/ds-server-alpine-aarch64 dist/ds-server-alpine-aarch64
+          cp artifacts/ds-server-alpine-armhf/ds-server-alpine-armhf dist/ds-server-alpine-armhf
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+      - name: Publish prerelease to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="test-${SHORT_SHA}"
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "Main test build (${SHORT_SHA})" \
+              --notes "Automated test builds from \`main\` commit ${GITHUB_SHA}."
+          fi
