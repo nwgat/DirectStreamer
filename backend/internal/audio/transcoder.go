@@ -191,7 +191,7 @@ func CacheFileName(cleanPath string, size int64, modTimeUnix int64, cfg config.A
 		strings.TrimSpace(cfg.EncAudioBitdepth),
 		strings.TrimSpace(cfg.EncAudioCh),
 	)
-	sumKey := key
+	sumKey := key + "|sync=1"
 	switch normalizeMode(cfg.EncAudioNorm) {
 	case "loudnorm":
 		sumKey += "|norm=yes"
@@ -419,13 +419,18 @@ func buildAudioFilters(cfg config.AppConfig) ([]string, bool) {
 	case "loudnorm":
 		// loudnorm outputs 192 kHz by default; resample to 48 kHz because FLAC keeps
 		// 192 kHz which can hang Android TV audio HAL / S/PDIF PCM output.
-		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000")
+		// async=1:first_pts=0 keeps audio locked to t=0 and compensates for gaps/delays.
+		filters = append(filters, "loudnorm=I=-14:TP=-1.5:LRA=11", "aresample=48000:async=1:first_pts=0")
 	case "dynaudnorm":
-		filters = append(filters, "dynaudnorm=f=150:g=15:m=5:p=0.9")
+		filters = append(filters, "dynaudnorm=f=150:g=15:m=5:p=0.9", "aresample=async=1:first_pts=0")
 	case "client":
 		// Pass-through EBU R128 loudness & sample-peak measurement in the same decode pass
 		// without altering audio samples; gain/limiting is applied on the Android TV player.
-		filters = append(filters, "ebur128=peak=sample:framelog=quiet")
+		filters = append(filters, "ebur128=peak=sample:framelog=quiet", "aresample=async=1:first_pts=0")
+	default:
+		// Align extracted audio to t=0 (padding initial delay or filling timestamp gaps)
+		// so standalone .mka/.flac tracks stay in sync with video in MergingMediaSource.
+		filters = append(filters, "aresample=async=1:first_pts=0")
 	}
 
 	ch := strings.TrimSpace(cfg.EncAudioCh)
