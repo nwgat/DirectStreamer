@@ -317,6 +317,22 @@ button:hover {
     margin-top: 15px;
 }
 
+.about-value {
+    color: #fff;
+    font-size: 0.95em;
+    padding: 8px 10px;
+    background: #121212;
+    border: 1px solid #333;
+    border-radius: 4px;
+    min-width: 180px;
+    text-align: right;
+}
+
+.about-value code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #7cc4ff;
+}
+
 @media (max-width: 720px) {
     .settings-layout {
         flex-direction: column;

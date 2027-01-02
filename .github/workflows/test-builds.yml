@@ -30,7 +30,7 @@ jobs:
           GOARCH: amd64
         run: |
           mkdir -p ../dist
-          go build -trimpath -ldflags="-s -w" -o ../dist/ds-server-linux-amd64 .
+          go build -trimpath -ldflags="-s -w -X main.gitCommit=${GITHUB_SHA}" -o ../dist/ds-server-linux-amd64 .
       - name: Inspect binary
         run: file dist/ds-server-linux-amd64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -57,7 +57,7 @@ jobs:
           GOARCH: amd64
         run: |
           mkdir -p ../dist
-          go build -trimpath -ldflags="-s -w" -o ../dist/ds-server-windows-amd64.exe .
+          go build -trimpath -ldflags="-s -w -X main.gitCommit=${GITHUB_SHA}" -o ../dist/ds-server-windows-amd64.exe .
       - name: Inspect binary
         run: file dist/ds-server-windows-amd64.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -98,7 +98,7 @@ jobs:
           GOARM: ${{ matrix.goarm }}
         run: |
           mkdir -p ../dist
-          go build -trimpath -ldflags="-s -w" -o "../dist/ds-server-alpine-${{ matrix.arch }}" .
+          go build -trimpath -ldflags="-s -w -X main.gitCommit=${GITHUB_SHA}" -o "../dist/ds-server-alpine-${{ matrix.arch }}" .
       - name: Inspect binary
         run: file "dist/ds-server-alpine-${{ matrix.arch }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -108,9 +108,54 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  ds-client:
+    name: ds-client.apk
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Decode signing keystore (if configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            mkdir -p ds-store
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > ds-store/signing.keystore
+            echo "Decoded signing keystore from secrets."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; APK will use debug signing."
+          fi
+      - name: Build Android TV APK via Dockerfile
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: android-builder
+          load: true
+          tags: directstreamer-android-builder:ci
+          build-args: |
+            RELEASE=yes
+            KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}
+            KEY_ALIAS=${{ secrets.KEY_ALIAS }}
+            KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}
+          cache-from: type=gha,scope=android-builder
+          cache-to: type=gha,scope=android-builder,mode=max
+      - name: Extract ds-client.apk
+        run: |
+          mkdir -p dist
+          cid="$(docker create directstreamer-android-builder:ci)"
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          docker cp "$cid:/android/app/build/outputs/apk/output.apk" dist/ds-client.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ds-client
+          path: dist/ds-client.apk
+          retention-days: 7
+          if-no-files-found: error
+
   publish-release:
     name: publish-release
-    needs: [linux-amd64, windows-amd64, alpine]
+    needs: [linux-amd64, windows-amd64, alpine, ds-client]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -127,6 +172,7 @@ jobs:
           cp artifacts/ds-server-alpine-x86_64/ds-server-alpine-x86_64 dist/ds-server-alpine-x86_64
           cp artifacts/ds-server-alpine-aarch64/ds-server-alpine-aarch64 dist/ds-server-alpine-aarch64
           cp artifacts/ds-server-alpine-armhf/ds-server-alpine-armhf dist/ds-server-alpine-armhf
+          cp artifacts/ds-client/ds-client.apk dist/ds-client.apk
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -la dist
       - name: Publish prerelease to GitHub Releases

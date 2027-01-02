@@ -21,6 +21,8 @@ import (
 	"directstreamer/internal/webos"
 )
 
+var gitCommit string
+
 func main() {
 	broadcaster := logging.NewBroadcaster()
 	log.SetOutput(broadcaster)
@@ -72,6 +74,7 @@ func main() {
 		AudioCacheDir:  audioCacheDir,
 		PosterCacheDir: posterCacheDir,
 		PublicDir:      publicDir,
+		GitCommit:      gitCommit,
 	})
 
 	httpServer := &http.Server{

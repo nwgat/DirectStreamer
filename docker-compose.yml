@@ -12,6 +12,7 @@ services:
         - KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}
         - KEY_ALIAS=${KEY_ALIAS:-}
         - KEY_PASSWORD=${KEY_PASSWORD:-}
+        - GIT_COMMIT=${GIT_COMMIT:-unknown}
     container_name: directstreamer
     cap_add:
       - SYS_NICE

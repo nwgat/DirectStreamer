@@ -283,6 +283,7 @@ func (r *TitleResolver) DownloadPoster(ctx context.Context, rawIMDbID string) ([
 // Search queries IMDb for titles matching query and returns movie/series matches with posters.
 func (r *TitleResolver) Search(ctx context.Context, query string) ([]IMDbSearchResult, error) {
 	cleaned := strings.TrimSpace(strings.ReplaceAll(query, "/", " "))
+	cleaned = strings.NewReplacer("\u2018", "'", "\u2019", "'", "\u02bc", "'").Replace(cleaned)
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
 	if cleaned == "" {
 		return nil, errors.New("search query is empty")
@@ -293,6 +294,19 @@ func (r *TitleResolver) Search(ctx context.Context, query string) ([]IMDbSearchR
 	}
 
 	lower := strings.ToLower(cleaned)
+	results, err := r.searchSuggestion(ctx, lower)
+	if strings.Contains(lower, "'") && (err != nil || len(results) == 0) {
+		noQuotes := strings.Join(strings.Fields(strings.ReplaceAll(lower, "'", "")), " ")
+		if noQuotes != "" {
+			if fallbackResults, fallbackErr := r.searchSuggestion(ctx, noQuotes); fallbackErr == nil && len(fallbackResults) > 0 {
+				return fallbackResults, nil
+			}
+		}
+	}
+	return results, err
+}
+
+func (r *TitleResolver) searchSuggestion(ctx context.Context, lower string) ([]IMDbSearchResult, error) {
 	bucket := "_"
 	for i := 0; i < len(lower); i++ {
 		c := lower[i]
@@ -302,7 +316,8 @@ func (r *TitleResolver) Search(ctx context.Context, query string) ([]IMDbSearchR
 		}
 	}
 
-	endpoint := fmt.Sprintf("%s/suggestion/%s/%s.json", strings.TrimRight(r.imdbBaseURL, "/"), bucket, url.PathEscape(lower))
+	escaped := strings.ReplaceAll(url.PathEscape(lower), "'", "%27")
+	endpoint := fmt.Sprintf("%s/suggestion/%s/%s.json", strings.TrimRight(r.imdbBaseURL, "/"), bucket, escaped)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err

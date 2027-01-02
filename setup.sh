@@ -329,6 +329,10 @@ fi
 
 echo "🚀 Starting DirectStreamer with: ${COMPOSE_CMD[*]} up -d"
 cd "$SCRIPT_DIR"
+if [ -z "${GIT_COMMIT:-}" ] && command -v git >/dev/null 2>&1; then
+    GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+    export GIT_COMMIT
+fi
 "${COMPOSE_CMD[@]}" up -d
 
 echo ""

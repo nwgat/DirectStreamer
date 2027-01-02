@@ -1315,6 +1315,7 @@
     function normTitle(s) {
         return (s || '').toLowerCase()
             .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/['\u2018\u2019\u02bc]/g, '')
             .replace(/&/g, ' and ')
             .replace(/[^a-z0-9]+/g, ' ')
             .replace(/^(the|a|an) /, '')
@@ -2231,6 +2232,32 @@
         if (emptyEl) {
             emptyEl.style.display = visibleCount === 0 ? '' : 'none';
         }
+        const actionsEl = document.querySelector('#config-form .form-actions');
+        if (actionsEl) {
+            actionsEl.style.display = (!query && activeSettingsCategory === 'about') ? 'none' : '';
+        }
+    }
+
+    async function loadAboutInfo() {
+        const commitEl = document.getElementById('about-git-commit');
+        const runtimeEl = document.getElementById('about-runtime');
+        if (!commitEl && !runtimeEl) return;
+        try {
+            const res = await fetch('/api/about');
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            if (commitEl) {
+                const shortHash = data.git_commit_short || data.git_commit || 'unknown';
+                commitEl.textContent = shortHash;
+                commitEl.title = data.git_commit || shortHash;
+            }
+            if (runtimeEl) {
+                const parts = [data.go_version, data.os && data.arch ? data.os + '/' + data.arch : ''].filter(Boolean);
+                runtimeEl.textContent = parts.length ? parts.join(' · ') : '—';
+            }
+        } catch (err) {
+            if (commitEl) commitEl.textContent = 'unknown';
+        }
     }
 
     function initSettingsUI() {
@@ -2243,9 +2270,13 @@
                 activeSettingsCategory = btn.dataset.category || 'general';
                 if (searchInput) searchInput.value = '';
                 updateSettingsView();
+                if (activeSettingsCategory === 'about') {
+                    loadAboutInfo();
+                }
             });
         });
         updateSettingsView();
+        loadAboutInfo();
     }
 
     initSettingsUI();

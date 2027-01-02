@@ -66,10 +66,11 @@ COPY backend/go.mod backend/go.su[m] ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download || true
 COPY backend/ .
+ARG GIT_COMMIT=unknown
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go mod tidy && \
-    CGO_ENABLED=0 go build -ldflags="-s -w" -o server .
+    CGO_ENABLED=0 go build -ldflags="-s -w -X main.gitCommit=${GIT_COMMIT}" -o server .
 
 # Stage 3a: Build libdovi_jni.so (arm64-v8a + armeabi-v7a) in parallel with Gradle/FFmpeg/Go
 FROM ghcr.io/cirruslabs/android-sdk:36 AS rust-dovi-builder
